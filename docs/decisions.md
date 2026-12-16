@@ -137,4 +137,16 @@ No schema change; nothing in `src/data/`, fixtures or migrations; scheduler logi
 Fixed: t024 early-ok test drops the unexplained `|| 1` and asserts early credit < old full credit (`Math.round(14 * 2.5)`) and >= 1 (sanity: forcing the early gap to the interval makes it fail, re-run at review; reverted). t023 `onImported` has no `own!`; it keeps the release with a comment that Today's dispose does the real one (shell tests assert the release with an injected spy). t023 `--text-secondary` replaced by the existing `--label-2` in `base.css` (no new token). t022 `formatRemaining` JSDoc moved off `isActive`.
 Amended t022 entry: t005 #3 and t002 #3 reasons rewritten (above). Grep `phase === "overtime" ||` hits `overtimeNow` in `src/ui/today.ts:167`, a paused-aware predicate; expected, left.
 Accepted, no code change: t024 code_review.md note 4, re-rating a song today can shrink its interval (the repair path in the t024 entry).
-`--label-2` check (code read only): dark `rgba(235,235,245,0.6)` on `--bg-elevated` #1c1c1e is about 5.9:1; light `rgba(60,60,67,0.6)` on white is about 3.4:1 (the standard iOS secondary label), which fails WCAG AA 4.5:1 for the small text in `.settings-row p`. Kept as the plan's token choice. Open risk: no visual check in the container; device check owed.
+`--label-2` check (code read only): dark `rgba(235,235,245,0.6)` on `--bg-elevated` #1c1c1e is about 5.9:1; light `rgba(60,60,67,0.6)` on white is about 3.4:1 (the standard iOS secondary label), which fails WCAG AA 4.5:1 for the small text in `.settings-row p`. Kept as the plan's token choice. Open risk: no visual check in the container; device check owed. Resolved by t026 (see below).
+
+## 2026-12-16 t026-label-contrast: readable secondary text
+CSS, one test and docs only; no schema, data, fixture or migration change.
+Chosen: change the `--label-2` token itself (alpha only), because about 14 rules use it for small text and one edit fixes all. Rejected: a new `--label-2-small` token for `.settings-row p` only (other uses keep failing; two near-identical greys).
+Values (lowest 0.05-step alpha giving >= 4.5:1 on every background, searched per theme): light `rgba(60,60,67,0.6)` -> `0.75`; dark `rgba(235,235,245,0.6)` -> `0.7`.
+Worst ratios, text = `--label-2` over each background. Light: card 5.15, page 4.82, running row 4.59, overtime row 4.54 (binding), tab bar 4.99. Dark: card 7.63, page 8.58, running row 6.97, overtime row 4.83 (binding), tab bar 7.85.
+Minimality (one step lower): light 0.70 gives 3.97 on the overtime row; dark 0.65 gives 4.42 on the overtime row. Both < 4.5.
+Hierarchy (on `--bg-elevated`): `--label` 21.00 light / 17.01 dark; `--label-2` 5.15 light / 7.63 dark. Secondary stays lighter than primary (test asserts it).
+Tab bar: approximated as `--bar-bg` over `--bg`; the real bar is blurred and varies with content.
+Footer: `--label-3` (about 1.9:1) -> `--label-2`, checked on `--bg`. `--label-3` stays decorative.
+Rated songs (user decision): the 50% fade `.song.rated .row-body { opacity: 0.5 }` is removed. Name and status are plain `--label-2` on `--bg-elevated` (5.15 light, 7.63 dark). The test reads `today.css`, asserts no `opacity` in any `.song.rated` rule and that `.song.rated .name` and `.song .status` are `var(--label-2)`. Without the fade, the grey name is the only "done" cue.
+Open - user to check on device: rated rows read as done, and the stronger secondary grey still looks secondary.

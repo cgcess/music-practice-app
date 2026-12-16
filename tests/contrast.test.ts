@@ -10,6 +10,8 @@
  *  - Undo on the toast; success text on card and page; warning text on card.
  *  - Rate buttons: rough, ok, solid (tinted fills with coloured text).
  *  - Running act icon (on-accent on accent); swipe icons (on-accent on accent, on-success on success-fill).
+ *  - t026 secondary label text (--label-2): on page, card, running row, overtime row, tab bar (bar blended over
+ *    page first, an approximation of the blurred bar), footer on page; rated Today rows read from today.css.
  * Set CONTRAST_REPORT=1 to print the worst ratio of each group (recorded in docs/decisions.md).
  */
 import { readFileSync } from "node:fs";
@@ -55,6 +57,18 @@ const ratio = (a: RGB, b: RGB) => {
   const y = lum(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
+
+const todayCss = readFileSync("src/ui/today.css", "utf8");
+/** Body of every rule in today.css whose selector starts with `prefix`. */
+function rulesStartingWith(src: string, prefix: string): { sel: string; body: string }[] {
+  const out: { sel: string; body: string }[] = [];
+  for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const sel = m[1]!.trim();
+    if (sel.startsWith(prefix)) out.push({ sel, body: m[2]! });
+  }
+  return out;
+}
+const colorOf = (body: string) => /(?:^|[\s;])color:\s*([^;]+)/.exec(body)?.[1]?.trim();
 
 const report: Record<string, number> = {};
 function checkIn(theme0: string, group: string, fg: RGB, bg: RGB, min: number) {
@@ -125,6 +139,35 @@ describe.each(["light", "dark"] as const)("contrast (%s)", (theme) => {
     check("rate rough", solid(t("--warning-text")), rough, 4.5);
     check("rate solid", solid(t("--success-text")), good, 4.5);
     check("rate ok", solid(t("--accent-text")), ok, 4.5);
+  });
+  it("secondary label text", () => {
+    const l2 = t("--label-2");
+    const bar = over(t("--bar-bg"), page);
+    const running = mix(solid(t("--accent")), card, 0.14);
+    const overtime = mix(solid(t("--warning")), card, 0.28);
+    const bgs: Record<string, RGB> = { page, card, "running row": running, "overtime row": overtime, "tab bar": bar };
+    for (const [n, bg] of Object.entries(bgs)) check(`label-2 on ${n}`, over(l2, bg), bg, 4.5);
+    // Footer text colour is read from base.css.
+    const footer = /\nfooter\s*\{([^}]*)\}/.exec(css)?.[1];
+    expect(footer, "footer rule found").toBeDefined();
+    expect(colorOf(footer!)).toBe("var(--label-2)");
+    // Rated Today rows: the real rules, no fade, grey name and status on the card.
+    const rated = rulesStartingWith(todayCss, ".song.rated");
+    expect(rated.length, ".song.rated rules found").toBeGreaterThan(0);
+    for (const r of rated) expect(r.body, `${r.sel} has no opacity`).not.toMatch(/opacity/);
+    const name = rated.find((r) => r.sel === ".song.rated .name");
+    expect(name, ".song.rated .name rule").toBeDefined();
+    expect(colorOf(name!.body)).toBe("var(--label-2)");
+    const status = rulesStartingWith(todayCss, ".song .status").find((r) => r.sel === ".song .status");
+    expect(status, ".song .status rule").toBeDefined();
+    expect(colorOf(status!.body)).toBe("var(--label-2)");
+    check("label-2 rated row (name, status)", over(l2, card), card, 4.5);
+    // Hierarchy: secondary stays lighter than primary.
+    const l = ratio(label, card);
+    const s2 = ratio(over(l2, card), card);
+    report[`${theme} hierarchy label on card`] = l;
+    report[`${theme} hierarchy label-2 on card`] = s2;
+    expect(s2).toBeLessThan(l);
   });
   it("running act icon and swipe icons", () => {
     check("running act icon", solid(t("--on-accent")), solid(t("--accent")), 4.5);

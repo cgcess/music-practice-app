@@ -222,7 +222,6 @@
 .song .status { color: var(--label-2); font-size: var(--fs-small); }
 .song.open .row-body { transform: translateX(calc(-1 * var(--song-actions-w))); }
 .song.dragging .row-body { transition: none; transform: translateX(max(var(--drag, 0px), calc(-1 * var(--song-actions-w)))); }
-.song.rated .row-body { opacity: 0.5; }
 .song.rated .name { color: var(--label-2); }
 .song-actions { position: absolute; top: 0; right: 0; bottom: 0; display: flex; width: var(--song-actions-w); }
 .song:not(.open):not(.dragging) .song-actions { visibility: hidden; }
