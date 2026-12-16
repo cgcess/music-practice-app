@@ -42,25 +42,30 @@ export function newSong(
 }
 
 /**
- * Apply a rating on `today`. gap = max(intervalDays, days since lastReviewed, or since createdAt when never rated).
- * rough: interval/2 (scheduled, not gap), ease - delta. ok: gap * ease. solid: gap * ease * multiplier, ease + delta.
- * The interval uses the ease BEFORE this rating.
+ * Apply a rating on `today`. Early = today < addDays(lastReviewed or createdAt, intervalDays) (stored dueDate is
+ * ignored: top-up rewrites it). Early: gap = max(1, days since last review/creation); otherwise
+ * gap = max(intervalDays, days since). No floor at the current interval, so an early rating can shorten it.
+ * rough: interval/2 (scheduled, not gap), ease - delta; when early it is capped at what ok gives (rough <= ok <= solid).
+ * ok: gap * ease. solid: gap * ease * multiplier, ease + delta. The interval uses the ease BEFORE this rating.
  */
 export function rateSong(song: Song, rating: Rating, today: string, sr: SrConfig = config.sr): Song {
   const ref = song.lastReviewed ?? song.createdAt.slice(0, 10);
-  const gap = Math.max(song.intervalDays, diffDays(today, ref));
-  let raw: number;
+  const since = diffDays(today, ref);
+  const early = today < addDays(ref, song.intervalDays);
+  const gap = early ? Math.max(1, since) : Math.max(song.intervalDays, since);
+  const seed = `${song.id}|${today}`;
+  let intervalDays: number;
   let ease = song.ease;
   if (rating === "rough") {
-    raw = song.intervalDays / 2;
+    intervalDays = finishInterval(song.intervalDays / 2, seed, sr);
+    if (early) intervalDays = Math.min(intervalDays, finishInterval(gap * song.ease, seed, sr));
     ease -= sr.easeRoughDelta;
   } else if (rating === "ok") {
-    raw = gap * song.ease;
+    intervalDays = finishInterval(gap * song.ease, seed, sr);
   } else {
-    raw = gap * song.ease * sr.solidMultiplier;
+    intervalDays = finishInterval(gap * song.ease * sr.solidMultiplier, seed, sr);
     ease += sr.easeSolidDelta;
   }
-  const intervalDays = finishInterval(raw, `${song.id}|${today}`, sr);
   return {
     ...song,
     ease: round2(clamp(ease, sr.easeMin, sr.easeMax)),

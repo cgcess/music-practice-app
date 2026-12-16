@@ -8,7 +8,7 @@ export const config = {
     easeMin: 1.3,
     easeMax: 3.0,
     easeInitial: 2.5,
-    maxIntervalDays: 365,
+    maxIntervalDays: 90,
     ratingScale: ["rough", "ok", "solid"] as const,
     /** Ease change for a "rough" rating (subtracted). */
     easeRoughDelta: 0.2,

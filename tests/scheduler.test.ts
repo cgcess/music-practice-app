@@ -87,9 +87,9 @@ describe("rateSong", () => {
     const f = 1 + (2 * rand01(`nr|${TODAY}`) - 1) * sr.fuzzPct;
     expect(diffDays(TODAY, "2026-10-13")).toBe(10);
     expect(rateSong(base, "ok", TODAY).intervalDays).toBe(Math.round(20 * f));
-    // createdAt later than today: gap clamps to 0, so intervalDays wins
+    // createdAt later than today: daysSince is negative, the song is early, so gap = 1 (base round(1 * 2.0) = 2)
     const future = { ...base, intervalDays: 4, createdAt: "2026-11-01T09:00:00-04:00" };
-    expect(rateSong(future, "ok", TODAY).intervalDays).toBe(Math.round(8 * (1 + (2 * rand01(`nr|${TODAY}`) - 1) * sr.fuzzPct)));
+    expect(rateSong(future, "ok", TODAY).intervalDays).toBe(2);
   });
 
   it("gap is DST safe (spans the Nov 1 2026 fall-back)", () => {
@@ -99,14 +99,14 @@ describe("rateSong", () => {
     expect(rateSong(s, "ok", today).intervalDays).toBe(Math.round(22 * f)); // gap 11 days across DST * ease 2.0
   });
 
-  it("clamps interval to 1..365 and ease to 1.3..3.0", () => {
+  it("clamps interval to 1..90 and ease to 1.3..3.0", () => {
     const tiny = mk({ intervalDays: 1, ease: 1.3 });
     expect(rateSong(tiny, "rough", TODAY).intervalDays).toBe(1);
     expect(rateSong(tiny, "rough", TODAY).ease).toBe(1.3);
-    const huge = mk({ intervalDays: 365, ease: 3.0, late: 100 });
+    const huge = mk({ intervalDays: 90, ease: 3.0, late: 100 });
     for (const id of ["a", "b", "c", "d", "e", "f"]) {
       const r = rateSong({ ...huge, id }, "solid", TODAY);
-      expect(r.intervalDays).toBe(365);
+      expect(r.intervalDays).toBe(90);
       expect(r.ease).toBe(3.0);
     }
   });
@@ -131,6 +131,74 @@ describe("rateSong", () => {
         expect(out.dueDate).toBe(addDays(TODAY, out.intervalDays));
         expect(out.dueDate >= out.lastReviewed!).toBe(true);
         expect(() => validateSong(out)).not.toThrow();
+      }
+    }
+  });
+});
+
+describe("early ratings (t024)", () => {
+  const F = (id: string) => 1 + (2 * rand01(`${id}|${TODAY}`) - 1) * sr.fuzzPct;
+  const early = (o: Record<string, unknown> = {}) =>
+    song({ id: "e1", ease: 2.5, intervalDays: 14, lastReviewed: addDays(TODAY, -3), dueDate: addDays(TODAY, 11), ...o });
+
+  it("early ok grows from days since, not the interval", () => {
+    expect(rateSong(early(), "ok", TODAY).intervalDays).toBe(Math.round(Math.round(3 * 2.5) * F("e1")) || 1);
+  });
+  it("early solid on a top-up-shaped song (dueDate = today) is about 3 x ease x 1.3, not 51", () => {
+    const s = early({ ease: 2.8, dueDate: TODAY });
+    const r = rateSong(s, "solid", TODAY);
+    expect(r.intervalDays).toBe(Math.round(Math.round(3 * 2.8 * 1.3) * F("e1")));
+    expect(r.intervalDays).toBeLessThan(15);
+    expect(r.ease).toBe(2.95);
+  });
+  it("an early rating can shorten an inflated interval", () => {
+    const s = early({ id: "inf", intervalDays: 80, lastReviewed: addDays(TODAY, -10), dueDate: addDays(TODAY, 70) });
+    const r = rateSong(s, "ok", TODAY);
+    expect(r.intervalDays).toBe(Math.round(25 * F("inf")));
+    expect(r.intervalDays).toBeLessThan(80);
+  });
+  it("never-rated early: gap is days since createdAt (interval 14 and interval 1)", () => {
+    const nr = (intervalDays: number, createdAt: string) =>
+      song({ id: "nr2", ease: 2.0, intervalDays, lastReviewed: null, dueDate: addDays(TODAY, 5), createdAt });
+    expect(rateSong(nr(14, "2026-10-20T09:00:00-04:00"), "ok", TODAY).intervalDays).toBe(Math.round(6 * F("nr2")));
+    expect(rateSong(nr(1, "2026-10-20T09:00:00-04:00"), "ok", TODAY).intervalDays).toBe(Math.round(6 * F("nr2")));
+    expect(rateSong(nr(14, "2026-10-23T09:00:00-04:00"), "ok", TODAY).intervalDays).toBe(2);
+  });
+  it("on time and late keep the old formula", () => {
+    const onTime = mk({ intervalDays: 10, id: "ot" });
+    expect(rateSong(onTime, "ok", TODAY).intervalDays).toBe(Math.round(25 * F("ot")));
+    const late = mk({ intervalDays: 10, late: 10, id: "lt" });
+    expect(rateSong(late, "ok", TODAY).intervalDays).toBe(Math.round(50 * F("lt")));
+    const past = song({ id: "pd", ease: 2.5, intervalDays: 5, lastReviewed: addDays(TODAY, -12), dueDate: addDays(TODAY, -7) });
+    expect(rateSong(past, "ok", TODAY).intervalDays).toBe(Math.round(30 * F("pd")));
+  });
+  it("mismatched record (dueDate = today, daysSince < interval) counts as early: gap 10", () => {
+    const s = song({ id: "mm", ease: 2.5, intervalDays: 30, lastReviewed: addDays(TODAY, -10), dueDate: TODAY });
+    expect(rateSong(s, "ok", TODAY).intervalDays).toBe(Math.round(25 * F("mm")));
+  });
+  it("early rough is capped at ok; uncapped early rough is interval / 2", () => {
+    const s = early({ id: "rc", intervalDays: 80, lastReviewed: addDays(TODAY, -10), dueDate: addDays(TODAY, 70) });
+    const rough = rateSong(s, "rough", TODAY).intervalDays;
+    expect(rough).toBe(rateSong(s, "ok", TODAY).intervalDays);
+    const u = early({ id: "ru", intervalDays: 14, lastReviewed: addDays(TODAY, -13), dueDate: addDays(TODAY, 1) });
+    expect(rateSong(u, "rough", TODAY).intervalDays).toBe(Math.round(7 * F("ru")));
+  });
+  it("rough <= ok <= solid for early songs over a grid", () => {
+    for (const ease of [1.3, 2.0, 2.5, 3.0]) for (const intervalDays of [2, 14, 80]) for (const since of [0, 1, 3, 10]) for (const id of ["a", "b", "c", "d"]) {
+      if (since >= intervalDays) continue;
+      const s = song({ id, ease, intervalDays, lastReviewed: addDays(TODAY, -since), dueDate: TODAY });
+      const [r, o, so] = RATINGS.map((x) => rateSong(s, x, TODAY).intervalDays);
+      expect(r).toBeLessThanOrEqual(o!);
+      expect(o).toBeLessThanOrEqual(so!);
+    }
+  });
+  it("never exceeds maxIntervalDays (90)", () => {
+    expect(sr.maxIntervalDays).toBe(90);
+    for (const ease of [2.5, 3.0]) for (const intervalDays of [1, 30, 90, 200, 365]) for (const late of [0, 100]) for (const id of ["a", "b"]) {
+      for (const rt of RATINGS) {
+        expect(rateSong(mk({ ease, intervalDays, late, id }), rt, TODAY).intervalDays).toBeLessThanOrEqual(90);
+        const e = song({ id, ease, intervalDays, lastReviewed: addDays(TODAY, -40), dueDate: TODAY });
+        expect(rateSong(e, rt, TODAY).intervalDays).toBeLessThanOrEqual(90);
       }
     }
   });
