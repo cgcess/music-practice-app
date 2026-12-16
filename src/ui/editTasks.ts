@@ -4,7 +4,8 @@ import { icon } from "./icons";
 import { isActive } from "../today/timer";
 import { browserFeedbackEnv, createFeedback, type Feedback } from "./feedback";
 import type { TaskItem, TodayPort } from "./ports";
-import { createTaskForm, formatDays } from "./taskForm";
+import { DAY_FULL, createTaskForm, formatDays } from "./taskForm";
+import { dayOfWeek, todayLocal } from "../dates";
 import type { SharedTimer } from "./today";
 
 export interface EditTasksEnv {
@@ -15,12 +16,22 @@ export interface EditTasksEnv {
   feedback?: Feedback;
   /** One-shot callback; returns cancel. Defaults to setTimeout. */
   after?: (fn: () => void, ms: number) => () => void;
+  /** Clock in ms; defaults to Date.now. Decides which day is "today". */
+  now?: () => number;
 }
 
-/** `#/edit`: every task, whatever its days, opening the shared edit sheet. */
+/** Display order: Monday first; stored weekday numbers stay 0=Sunday. */
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const LETTER = ["S", "M", "T", "W", "T", "F", "S"];
+const runsOn = (t: TaskItem, day: number) => t.days === "daily" || t.days.includes(day);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** `#/edit`: the whole week in one scroll, a sticky strip of per-day totals, and a section per day. */
 export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: () => void } {
   let tasks: TaskItem[] = [];
   let disposed = false;
+  let scrolled = false;
+  let stoppedNote = false;
   let cancelToast: (() => void) | null = null;
   let ownFeedback: Feedback | null = null;
   const after =
@@ -29,18 +40,42 @@ export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: ()
       const id = setTimeout(fn, ms);
       return () => clearTimeout(id);
     });
+  const now = env.now ?? Date.now;
+  const todayDow = () => dayOfWeek(todayLocal(new Date(now())));
 
-  const list = h("ul", { class: "task-list" });
   const empty = h("div", { class: "empty-note" }, "No tasks yet. Tap + to add one.");
   const toast = h("div", { class: "toast", role: "status" });
   const addBtn = h("button", { type: "button", class: "add-btn", "aria-label": "Add task", onClick: () => form.open() }, icon("plus"));
   const back = h("a", { class: "back-link", href: "#/today", "aria-label": "Back to Today" }, "Today");
+
+  const stripBtns = new Map<number, HTMLElement>();
+  const heads = new Map<number, HTMLElement>();
+  const lists = new Map<number, HTMLElement>();
+  const notes = new Map<number, HTMLElement>();
+  const sectionAdds = new Map<number, HTMLElement>();
+  const sections = new Map<number, HTMLElement>();
+  const jump = (day: number) => sections.get(day)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  for (const day of WEEK) {
+    const tot = h("span", { class: "tot" });
+    stripBtns.set(day, h("button", { type: "button", "data-day": day, onClick: () => jump(day) }, h("span", { class: "dl" }, LETTER[day]!), tot));
+    const title = h("h2", null);
+    heads.set(day, title);
+    const add = h("button", { type: "button", class: "add-btn", "aria-label": `Add task on ${DAY_FULL[day]}`, onClick: () => form.open(undefined, { day }) }, icon("plus"));
+    sectionAdds.set(day, add);
+    const list = h("ul", { class: "task-list" });
+    lists.set(day, list);
+    const note = h("p", { class: "day-empty" }, "Nothing planned.");
+    notes.set(day, note);
+    sections.set(day, h("section", { class: "day-section", "data-day": day, "aria-label": DAY_FULL[day] }, h("div", { class: "day-head" }, title, add), note, list));
+  }
+  const strip = h("nav", { class: "week-strip", "aria-label": "Week" }, WEEK.map((d) => stripBtns.get(d)!));
   const el = h(
     "section",
     { class: "edit-page" },
     h("header", { class: "large-header" }, back, h("div", { class: "title-row" }, h("h1", { class: "large-title" }, "Edit tasks"), addBtn)),
+    strip,
     empty,
-    list,
+    WEEK.map((d) => sections.get(d)!),
     toast,
   );
 
@@ -59,12 +94,12 @@ export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: ()
     cancelToast = after(hideToast, config.today.undoMs);
   };
 
-  const rowFor = (id: string) => el.querySelector<HTMLElement>(`[data-edit="${id}"]`);
-  const makeRow = (t: TaskItem): HTMLElement => {
-    const open = () => form.open(t);
+  const rowFor = (id: string, day: number) => el.querySelector<HTMLElement>(`li[data-id="${id}"][data-day="${day}"] [data-edit]`);
+  const makeRow = (t: TaskItem, day: number): HTMLElement => {
+    const open = () => form.open(t, { day });
     return h(
       "li",
-      { class: "task", "data-id": t.id },
+      { class: "task", "data-id": t.id, "data-day": day },
       h(
         "div",
         {
@@ -91,10 +126,21 @@ export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: ()
   };
   const render = () => {
     if (disposed) return;
-    const sorted = [...tasks].sort((a, b) => a.name.localeCompare(b.name));
-    list.replaceChildren(...sorted.map(makeRow));
-    list.hidden = sorted.length === 0;
-    empty.hidden = sorted.length > 0;
+    const today = todayDow();
+    for (const day of WEEK) {
+      const rows = tasks.filter((t) => runsOn(t, day)).sort((a, b) => a.name.localeCompare(b.name));
+      const total = rows.reduce((sum, t) => sum + t.minutes, 0);
+      lists.get(day)!.replaceChildren(...rows.map((t) => makeRow(t, day)));
+      lists.get(day)!.hidden = rows.length === 0;
+      notes.get(day)!.hidden = rows.length > 0;
+      heads.get(day)!.textContent = `${DAY_FULL[day]} · ${plural(rows.length, "task")} · ${total} min`;
+      const btn = stripBtns.get(day)!;
+      btn.querySelector(".tot")!.textContent = String(total);
+      btn.setAttribute("aria-label", `${DAY_FULL[day]}, ${total} min`);
+      if (day === today) btn.setAttribute("aria-current", "date");
+      else btn.removeAttribute("aria-current");
+    }
+    empty.hidden = tasks.length > 0;
   };
   /** Returns false when the load failed; `quiet` skips the error toast. */
   const reload = async (quiet = false): Promise<boolean> => {
@@ -106,6 +152,10 @@ export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: ()
       if (!quiet) showToast(e instanceof Error ? e.message : "Could not load tasks");
     }
     render();
+    if (ok && !scrolled) {
+      scrolled = true;
+      jump(todayDow());
+    }
     return ok;
   };
 
@@ -124,19 +174,34 @@ export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: ()
         releaseWakeLock();
       }
     },
-    onDeleted: async (snap) => {
+    onSplit: (task, day) => {
+      const s = env.timer?.controller.snapshot();
+      if (day !== todayDow() || !s || s.taskId !== task.id || !isActive(s)) return;
+      env.timer!.controller.stop();
+      releaseWakeLock();
+      stoppedNote = true;
+      showToast("Timer stopped");
+    },
+    onDeleted: async (snap, day) => {
       const ok = await reload(true);
       if (!ok) {
         tasks = tasks.filter((t) => t.id !== snap.id);
         render();
       }
-      showToast(`Deleted ${snap.name}`, () => {
+      const what = day === undefined ? `Deleted ${snap.name}` : `Removed ${snap.name} from ${DAY_FULL[day]}`;
+      showToast(stoppedNote ? `${what}, timer stopped` : what, () => {
         hideToast();
         void form.restore(snap);
       });
-      addBtn.focus();
+      stoppedNote = false;
+      (day === undefined ? addBtn : sectionAdds.get(day)!).focus();
     },
-    returnFocus: (task) => (task ? rowFor(task.id) : addBtn)?.focus(),
+    returnFocus: (task, ctx) => {
+      stoppedNote = false;
+      if (!ctx) return addBtn.focus();
+      // After a day-only split the original row may be gone from that section; fall back to its + (still in the DOM).
+      ((task ? rowFor(task.id, ctx.day) : null) ?? sectionAdds.get(ctx.day))?.focus();
+    },
     onError: (m) => showToast(m),
   });
 

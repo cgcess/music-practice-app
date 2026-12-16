@@ -102,8 +102,30 @@ describe("today.css", () => {
     const fontPx = (320 - 44) / (7 * 0.58);
     expect(fontPx * (5 * 0.5665 + 2 * 0.5)).toBeLessThanOrEqual(276);
   });
-  it("the deck keeps its horizontal safe-area insets", () => {
-    expect(/\.deck\s*\{[^}]*padding-inline:\s*env\(safe-area-inset-left\) env\(safe-area-inset-right\)/.test(today)).toBe(true);
+  it("safe-area side insets are padded once: body keeps them, the deck does not", () => {
+    expect(/\.deck\s*\{[^}]*safe-area-inset-(left|right)/.test(today)).toBe(false);
+    expect(/body\s*\{[^}]*padding:[^;]*safe-area-inset-left/.test(css)).toBe(true);
+  });
+  it("the pill radius is a token", () => {
+    expect(val(light, "--radius-pill")).toBe("22px");
+    expect(css + today).not.toMatch(/border-radius:\s*22px/);
+  });
+  it("the week editor strip and sections can shrink at 320px and use token colours only", () => {
+    const rules = [...today.matchAll(/\.edit-page (?:\.week-strip|\.day-section)[^{]*\{[^}]*\}/g)].map((m) => m[0]);
+    expect(rules.length).toBeGreaterThan(3);
+    const strip = rules.find((r) => /^\.edit-page \.week-strip \{/.test(r))!;
+    const section = rules.find((r) => /^\.edit-page \.day-section \{/.test(r))!;
+    for (const r of [strip, section]) {
+      expect(r).toContain("min-width: 0");
+      expect(r).toContain("overflow-x: hidden");
+    }
+    for (const r of rules) expect(r).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+  });
+  it("keeps the week strip sticky: .edit-page is not a scroll container", () => {
+    const page = today.match(/^\.edit-page \{[^}]*\}/m)![0];
+    expect(page).not.toMatch(/overflow(-x|-y)?:\s*(hidden|auto|scroll)/);
+    const strip = today.match(/^\.edit-page \.week-strip \{[^}]*\}/m)![0];
+    expect(strip).toContain("position: sticky");
   });
   it("has no t017 gradient, bloom or touches", () => {
     expect(today).not.toMatch(/bloom|pulse|\.pop\b|\.tick\b|settle|no-anim|--rest-|--full-|--glow|font-rounded|--spring|head-ink|head-accent|head-tint|gradient/);

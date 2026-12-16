@@ -8,6 +8,8 @@ import { Store } from "../src/data/store";
 import { dueText } from "../src/sr/dueText";
 import { makeRepertoirePort } from "../src/app/repertoirePort";
 import { song } from "./helpers";
+import { isDueToday } from "../src/today/due";
+import { summarize } from "../src/today/summary";
 import { todayView, type TodayEnv } from "../src/ui/today";
 
 let n = 0;
@@ -329,6 +331,104 @@ describe("todayPort songs (t014)", () => {
       const spy = { ...store, getSettings: () => store.getSettings(), listSongs: () => store.listSongs(), getSong: (id: string) => store.getSong(id), putSong: async (s: ReturnType<typeof song>) => { puts++; return store.putSong(s); } };
       await makeTodayPort(spy as unknown as Store, d).listTodaySongs();
       expect(puts).toBe(0);
+    });
+  });
+
+  describe("split and removeDay", () => {
+    // Thursday 2026-10-22 (weekday 4).
+    const TODAY = "2026-10-22";
+    const setupSplit = () => {
+      const store = new Store(`split-${++n}-${Math.random()}`);
+      let ids = 0;
+      const port = makeTodayPort(store, { newId: () => `id-${++ids}`, nowIso: () => "2026-10-22T12:00:00+00:00", getEffectiveConfig, today: () => TODAY });
+      return { store, port };
+    };
+    const patch = { name: "Edited", minutes: 20, days: [2] as number[] };
+
+    it("splits one day out of a daily task", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: "daily" });
+      await port.splitTask("id-1", 2, patch);
+      expect((await store.getTask("id-1"))!.days).toEqual([0, 1, 3, 4, 5, 6]);
+      expect(await store.getTask("id-2")).toEqual({ id: "id-2", ...patch, lastCompletedOn: null, createdAt: "2026-10-22T12:00:00+00:00" });
+    });
+    it("splits one day out of a multi-day task, keeping the original's name and minutes", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: [1, 2, 5] });
+      await port.splitTask("id-1", 2, patch);
+      expect(await store.getTask("id-1")).toMatchObject({ name: "Scales", minutes: 10, days: [1, 5] });
+      expect((await store.getTask("id-2"))!.days).toEqual([2]);
+    });
+    it("rejects a split on a single-day task or a day it does not run", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "A", minutes: 5, days: [2] });
+      await expect(port.splitTask("id-1", 2, patch)).rejects.toThrow();
+      await expect(port.splitTask("id-1", 3, patch)).rejects.toThrow();
+      await expect(port.splitTask("nope", 2, patch)).rejects.toThrow("Task not found");
+      expect((await store.listTasks()).length).toBe(1);
+    });
+    it("today's weekday on a task done today leaves exactly one done record", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: "daily" });
+      await port.setCompleted("id-1", TODAY);
+      await port.splitTask("id-1", 4, { name: "Scales", minutes: 10, days: [4] });
+      const all = await store.listTasks();
+      expect(all.filter((t) => t.lastCompletedOn === TODAY).map((t) => t.id)).toEqual(["id-2"]);
+      expect((await store.getTask("id-1"))!.lastCompletedOn).toBeNull();
+      const due = all.filter((t) => isDueToday(t, new Date(2026, 9, 22, 12)));
+      expect(summarize(due, TODAY).done).toBe(1);
+    });
+    it("another day gives the new record null and leaves the original's completion", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: "daily" });
+      await port.setCompleted("id-1", TODAY);
+      await port.splitTask("id-1", 2, patch);
+      expect((await store.getTask("id-2"))!.lastCompletedOn).toBeNull();
+      expect((await store.getTask("id-1"))!.lastCompletedOn).toBe(TODAY);
+    });
+    it("rolls back the new record when the second write fails", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: [1, 2] });
+      const before = await store.getTask("id-1");
+      const real = store.putTask.bind(store);
+      let calls = 0;
+      store.putTask = async (t) => {
+        if (++calls === 2) throw new Error("disk full");
+        return real(t);
+      };
+      await expect(port.splitTask("id-1", 2, patch)).rejects.toThrow("disk full");
+      expect(await store.getTask("id-2")).toBeUndefined();
+      expect(await store.getTask("id-1")).toEqual(before);
+    });
+    it("a failing rollback still rethrows the original error", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: [1, 2] });
+      const real = store.putTask.bind(store);
+      let calls = 0;
+      store.putTask = async (t) => {
+        if (++calls === 2) throw new Error("disk full");
+        return real(t);
+      };
+      store.deleteTask = async () => {
+        throw new Error("delete failed");
+      };
+      await expect(port.splitTask("id-1", 2, patch)).rejects.toThrow("disk full");
+    });
+    it("removeDay drops one day and returns the previous record", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: [1, 2, 5] });
+      const snap = await port.removeDay("id-1", 2);
+      expect(snap).toMatchObject({ id: "id-1", days: [1, 2, 5] });
+      expect((await store.getTask("id-1"))!.days).toEqual([1, 5]);
+      await port.restoreTask(snap);
+      expect((await store.getTask("id-1"))!.days).toEqual([1, 2, 5]);
+    });
+    it("removeDay refuses to drop the last day", async () => {
+      const { port, store } = setupSplit();
+      await port.addTask({ name: "Scales", minutes: 10, days: [2, 5] });
+      await port.removeDay("id-1", 2);
+      await expect(port.removeDay("id-1", 5)).rejects.toThrow();
+      expect((await store.getTask("id-1"))!.days).toEqual([5]);
     });
   });
 });

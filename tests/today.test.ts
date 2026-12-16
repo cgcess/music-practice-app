@@ -76,6 +76,8 @@ function mk(timer?: SharedTimer) {
       const { createdAt: _c, ...item } = snap;
       tasks.push(item);
     },
+    splitTask: async () => {},
+    removeDay: async (id) => ({ id, name: "", minutes: 1, days: "daily", lastCompletedOn: null, createdAt: "" }),
     setCompleted: async (id, d) => {
       calls.push([id, d]);
       const t = tasks.find((x) => x.id === id)!;

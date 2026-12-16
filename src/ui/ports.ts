@@ -39,6 +39,14 @@ export interface TodayPort {
   /** Removes the task and returns its full record so it can be restored. */
   deleteTask(id: string): Promise<TaskSnapshot>;
   restoreTask(snapshot: TaskSnapshot): Promise<void>;
+  /**
+   * Moves one weekday (0=Sun) of a multi-day task into a new single-day record carrying `patch`; the original keeps its id
+   * and the other days. Needs the task to run on `day` and on at least one other day. A completion recorded for
+   * today moves with the day when `day` is today's weekday. On a failed write nothing is left changed.
+   */
+  splitTask(id: string, day: number, patch: NewTask): Promise<void>;
+  /** Drops one weekday from a multi-day task (never the last one) and returns the previous record for Undo. */
+  removeDay(id: string, day: number): Promise<TaskSnapshot>;
   setCompleted(id: string, date: string | null): Promise<void>;
   getTimerPrefs(): Promise<TimerPrefs>;
   /** Saved metronome tempo (config default when nothing is saved). */

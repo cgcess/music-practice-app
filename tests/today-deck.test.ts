@@ -39,6 +39,8 @@ async function mount() {
     updateTask: async () => {},
     deleteTask: async (id) => ({ id, name: "", minutes: 1, days: "daily", lastCompletedOn: null, createdAt: "" }),
     restoreTask: async () => {},
+    splitTask: async () => {},
+    removeDay: async (id) => ({ id, name: "", minutes: 1, days: "daily", lastCompletedOn: null, createdAt: "" }),
     setCompleted: async (id, d) => {
       tasks.find((t) => t.id === id)!.lastCompletedOn = d;
     },

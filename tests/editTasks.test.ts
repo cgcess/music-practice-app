@@ -18,6 +18,8 @@ let added: NewTask[];
 let updated: [string, NewTask][];
 let deleted: string[];
 let restored: TaskSnapshot[];
+let splits: [string, number, NewTask][];
+let removedDays: [string, number][];
 let addError: Error | null;
 let deleteError: Error | null;
 let deleteCalls: number;
@@ -56,6 +58,23 @@ function makePort(): TodayPort {
       restored.push(snap);
       const { createdAt: _c, ...item } = snap;
       tasks.push(item);
+    },
+    splitTask: async (id, day, patch) => {
+      if (addError) throw addError;
+      const t = tasks.find((x) => x.id === id)!;
+      const all = t.days === "daily" ? [0, 1, 2, 3, 4, 5, 6] : [...t.days];
+      splits.push([id, day, patch]);
+      t.days = all.filter((d) => d !== day);
+      tasks.push({ id: "s" + splits.length, lastCompletedOn: null, ...patch });
+    },
+    removeDay: async (id, day) => {
+      if (deleteError) throw deleteError;
+      const t = tasks.find((x) => x.id === id)!;
+      const snap = { ...t, createdAt: "2026-10-01T09:00:00+00:00" };
+      const all = t.days === "daily" ? [0, 1, 2, 3, 4, 5, 6] : [...t.days];
+      removedDays.push([id, day]);
+      t.days = all.filter((d) => d !== day);
+      return snap;
     },
     setCompleted: async () => {},
     getTimerPrefs: async () => ({ sound: true, vibrate: true, overtime: true }),
@@ -111,6 +130,8 @@ beforeEach(() => {
   updated = [];
   deleted = [];
   restored = [];
+  splits = [];
+  removedDays = [];
   addError = null;
   deleteError = null;
   deleteCalls = 0;
@@ -141,6 +162,15 @@ function mountPage(timer?: SharedTimer) {
 }
 const row = (id: string) => document.querySelector(`li[data-id="${id}"]`) as HTMLElement | null;
 const edit = (id: string) => row(id)!.querySelector(".row-body[data-edit]") as HTMLElement;
+/** Opens the sheet on a multi-day task and flips the scope switch to "All N days" (the old whole-task edit). */
+const editAll = (id: string) => {
+  edit(id).click();
+  const sw = document.querySelector("#task-scope") as HTMLInputElement;
+  if (!sw.closest("label")!.hidden) {
+    sw.checked = true;
+    sw.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+};
 const field = (sel: string) => document.querySelector(sel) as HTMLInputElement;
 const submit = async () => {
   document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -157,16 +187,57 @@ const addBtn = () => document.querySelector("button.add-btn") as HTMLButtonEleme
 const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 
 describe("edit page", () => {
-  it("lists every task regardless of days, with days and minutes, sorted by name", async () => {
+  it("lists every task in each day it runs on, sorted by name, with minutes and days", async () => {
     mountPage();
     await flush();
     expect(document.querySelector("h1")?.textContent).toBe("Edit tasks");
-    expect([...document.querySelectorAll("li.task .name")].map((n) => n.textContent)).toEqual(["Arpeggios", "Fri jam", "Scales", "Sight reading"]);
-    const info = (id: string) => [row(id)!.querySelector(".days")!.textContent, row(id)!.querySelector(".mins")!.textContent];
-    expect(info("a")).toEqual(["Daily", "10 min"]);
-    expect(info("b")).toEqual(["Thu", "5 min"]);
-    expect(info("c")).toEqual(["Mon", "15 min"]);
-    expect(info("f")).toEqual(["Fri", "20 min"]);
+    const names = (day: number) => [...document.querySelectorAll(`section[data-day="${day}"] li.task .name`)].map((n) => n.textContent);
+    expect(names(1)).toEqual(["Scales", "Sight reading"]);
+    expect(names(4)).toEqual(["Arpeggios", "Scales"]);
+    expect(names(0)).toEqual(["Scales"]);
+    const info = (id: string, day: number) => {
+      const li = document.querySelector(`section[data-day="${day}"] li[data-id="${id}"]`)!;
+      return [li.querySelector(".days")!.textContent, li.querySelector(".mins")!.textContent];
+    };
+    expect(info("a", 1)).toEqual(["Daily", "10 min"]);
+    expect(info("b", 4)).toEqual(["Thu", "5 min"]);
+    expect(info("c", 1)).toEqual(["Mon", "15 min"]);
+  });
+  it("shows seven sections Monday first with task counts and minute totals, and the same totals in the strip", async () => {
+    mountPage();
+    await flush();
+    const heads = [...document.querySelectorAll(".day-section h2")].map((x) => x.textContent);
+    expect(heads).toEqual([
+      "Monday · 2 tasks · 25 min",
+      "Tuesday · 1 task · 10 min",
+      "Wednesday · 1 task · 10 min",
+      "Thursday · 2 tasks · 15 min",
+      "Friday · 2 tasks · 30 min",
+      "Saturday · 1 task · 10 min",
+      "Sunday · 1 task · 10 min",
+    ]);
+    const strip = [...document.querySelectorAll(".week-strip button")];
+    expect(strip.map((b) => b.querySelector(".dl")!.textContent)).toEqual(["M", "T", "W", "T", "F", "S", "S"]);
+    expect(strip.map((b) => b.querySelector(".tot")!.textContent)).toEqual(["25", "10", "10", "15", "30", "10", "10"]);
+    expect(strip.filter((b) => b.hasAttribute("aria-current")).map((b) => b.getAttribute("data-day"))).toEqual(["3"]);
+  });
+  it("opens scrolled to today's section and a strip tap scrolls to its section", async () => {
+    const calls: Element[] = [];
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const prev = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: Element) {
+      calls.push(this);
+    };
+    try {
+      mountPage();
+      await flush();
+      expect(calls.map((c) => c.getAttribute("data-day"))).toEqual(["3"]);
+      (document.querySelector('.week-strip button[data-day="5"]') as HTMLElement).click();
+      expect(calls.map((c) => c.getAttribute("data-day"))).toEqual(["3", "5"]);
+      expect(calls[1]!.classList.contains("day-section")).toBe(true);
+    } finally {
+      proto.scrollIntoView = prev;
+    }
   });
   it("shows an empty state", async () => {
     tasks = [];
@@ -217,7 +288,7 @@ describe("edit page", () => {
   it("shows validation errors on edit and keeps the sheet open", async () => {
     mountPage();
     await flush();
-    edit("a").click();
+    editAll("a");
     field("#task-name").value = " ";
     await submit();
     expect(err()).toBe("Name is required");
@@ -259,7 +330,7 @@ describe("edit page", () => {
   it("delete removes the task and Undo restores the identical record", async () => {
     mountPage();
     await flush();
-    edit("a").click();
+    editAll("a");
     await del();
     expect(deleted).toEqual(["a"]);
     expect(row("a")).toBeNull();
@@ -275,7 +346,7 @@ describe("edit page", () => {
   it("delete toast expires after the undo window without restoring", async () => {
     mountPage();
     await flush();
-    edit("a").click();
+    editAll("a");
     await del();
     expect(timers[timers.length - 1]!.ms).toBe(config.today.undoMs);
     timers[timers.length - 1]!.fn();
@@ -290,17 +361,17 @@ describe("edit page", () => {
     edit("a").click();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(edit("a"));
-    edit("a").click();
+    editAll("a");
     await submit();
     expect(document.activeElement).toBe(edit("a"));
-    edit("a").click();
+    editAll("a");
     await del();
     expect(document.activeElement).toBe(addBtn());
   });
   it("double-clicking Delete deletes once and disables the button", async () => {
     mountPage();
     await flush();
-    edit("a").click();
+    editAll("a");
     const b = document.querySelector("button.danger") as HTMLButtonElement;
     b.click();
     b.click();
@@ -318,7 +389,7 @@ describe("edit page", () => {
       if (calls > 0) throw new Error("reload failed");
       return real();
     };
-    edit("a").click();
+    editAll("a");
     await del();
     await flush();
     expect(undoBtn()).not.toBeNull();
@@ -329,7 +400,7 @@ describe("edit page", () => {
     deleteError = new Error("disk full");
     mountPage();
     await flush();
-    edit("a").click();
+    editAll("a");
     const b = document.querySelector("button.danger") as HTMLButtonElement;
     await del();
     expect(b.disabled).toBe(false);
@@ -345,7 +416,7 @@ describe("edit page", () => {
     timer.controller.start("a", 10 * MIN);
     mountPage(timer);
     await flush();
-    edit("a").click();
+    editAll("a");
     await del();
     expect(timer.controller.snapshot().phase).toBe("idle");
     expect(wake).toEqual(["release"]);
@@ -361,7 +432,7 @@ describe("edit page", () => {
     timer.controller.pause();
     mountPage(timer);
     await flush();
-    edit("a").click();
+    editAll("a");
     await del();
     expect(timer.controller.snapshot()).toMatchObject({ phase: "idle", paused: false });
     expect(wake).toEqual(["release"]);
@@ -379,7 +450,7 @@ describe("edit page", () => {
   it("dispose closes the sheet and cancels the toast timer", async () => {
     const { v } = mountPage();
     await flush();
-    edit("a").click();
+    editAll("a");
     await del();
     const t = timers[timers.length - 1]!;
     edit("b").click();
@@ -387,6 +458,159 @@ describe("edit page", () => {
     v.dispose();
     expect(document.querySelector(".sheet")).toBeNull();
     expect(t.cancelled).toBe(true);
+  });
+});
+
+// ---- week editor: per-day edits ------------------------------------------
+
+describe("week editor", () => {
+  const inDay = (day: number, id: string) => document.querySelector(`section[data-day="${day}"] li[data-id="${id}"] .row-body`) as HTMLElement;
+  const scope = () => document.querySelector("#task-scope") as HTMLInputElement;
+  const setScope = (on: boolean) => {
+    scope().checked = on;
+    scope().dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const dayChecks = () => [...document.querySelectorAll<HTMLInputElement>("input[name=day]")].map((c) => c.checked);
+
+  it("a section + opens Add with only that day checked, and several days can still be chosen", async () => {
+    mountPage();
+    await flush();
+    (document.querySelector('section[data-day="2"] .add-btn') as HTMLElement).click();
+    expect(document.querySelector(".sheet")!.getAttribute("aria-label")).toBe("Add task");
+    expect(field("#task-daily").checked).toBe(false);
+    expect(dayChecks()).toEqual([false, false, true, false, false, false, false]);
+    field("#task-name").value = "Etude";
+    document.querySelectorAll<HTMLInputElement>("input[name=day]")[4]!.checked = true;
+    await submit();
+    expect(added).toEqual([{ name: "Etude", minutes: config.today.defaultMinutes, days: [2, 4] }]);
+  });
+  it("the title + still adds with Daily", async () => {
+    mountPage();
+    await flush();
+    (document.querySelector(".title-row .add-btn") as HTMLElement).click();
+    expect(field("#task-daily").checked).toBe(true);
+  });
+  it("editing from a day defaults to '<Day> only'; Save splits the record", async () => {
+    mountPage();
+    await flush();
+    inDay(1, "a").click();
+    expect(scope().checked).toBe(false);
+    expect(document.querySelector(".scope-switch")!.textContent).toContain("All 7 days");
+    expect(document.querySelector(".scope-hint")!.textContent).toBe("Changes apply to Monday only");
+    expect((document.querySelector(".chips") as HTMLElement).hidden).toBe(true);
+    field("#task-name").value = "Scales Monday";
+    field("#task-minutes").value = "30";
+    await submit();
+    expect(splits).toEqual([["a", 1, { name: "Scales Monday", minutes: 30, days: [1] }]]);
+    expect(updated).toEqual([]);
+    expect(added).toEqual([]);
+    expect(tasks.find((t) => t.id === "a")!.days).toEqual([0, 2, 3, 4, 5, 6]);
+    expect(document.querySelector('section[data-day="1"] h2')!.textContent).toBe("Monday · 2 tasks · 45 min");
+    expect(document.querySelector('section[data-day="2"] h2')!.textContent).toBe("Tuesday · 1 task · 10 min");
+  });
+  it("'All N days' Save edits the original and creates nothing", async () => {
+    mountPage();
+    await flush();
+    inDay(1, "a").click();
+    setScope(true);
+    expect((document.querySelector(".chips") as HTMLElement).hidden).toBe(false);
+    expect(field("#task-daily").checked).toBe(true);
+    field("#task-minutes").value = "12";
+    await submit();
+    expect(updated).toEqual([["a", { name: "Scales", minutes: 12, days: "daily" }]]);
+    expect(splits).toEqual([]);
+    expect(added).toEqual([]);
+  });
+  it("a failing split keeps the sheet open with the error", async () => {
+    addError = new Error("disk full");
+    mountPage();
+    await flush();
+    inDay(1, "a").click();
+    await submit();
+    expect(err()).toBe("disk full");
+    expect(document.querySelector(".sheet")).not.toBeNull();
+  });
+  it("a single-day task has no switch; Save updates in place and its days never end empty", async () => {
+    mountPage();
+    await flush();
+    inDay(4, "b").click();
+    expect(document.querySelector(".scope-switch")!.hasAttribute("hidden")).toBe(true);
+    expect((document.querySelector(".chips") as HTMLElement).hidden).toBe(false);
+    expect(document.querySelector("button.danger")!.textContent).toBe("Delete");
+    field("#task-name").value = "Arps";
+    await submit();
+    expect(updated).toEqual([["b", { name: "Arps", minutes: 5, days: [4] }]]);
+    expect(splits).toEqual([]);
+    inDay(4, "b").click();
+    await del();
+    expect(deleted).toEqual(["b"]);
+    expect(removedDays).toEqual([]);
+    expect(tasks.every((t) => t.days === "daily" || t.days.length > 0)).toBe(true);
+  });
+  it("Delete day-only removes just that day and Undo restores the snapshot; All deletes the record", async () => {
+    mountPage();
+    await flush();
+    inDay(1, "a").click();
+    expect(document.querySelector("button.danger")!.textContent).toBe("Remove Monday");
+    await del();
+    expect(removedDays).toEqual([["a", 1]]);
+    expect(deleted).toEqual([]);
+    expect(tasks.find((t) => t.id === "a")!.days).toEqual([0, 2, 3, 4, 5, 6]);
+    expect(toastText()).toBe("Removed Scales from Monday · Undo");
+    expect(document.activeElement).toBe(document.querySelector('section[data-day="1"] .add-btn'));
+    undoBtn()!.click();
+    await flush();
+    expect(restored).toEqual([{ id: "a", name: "Scales", minutes: 10, days: "daily", lastCompletedOn: null, createdAt: "2026-10-01T09:00:00+00:00" }]);
+    // All N days deletes the record.
+    inDay(2, "a").click();
+    setScope(true);
+    expect(document.querySelector("button.danger")!.textContent).toBe("Delete");
+    await del();
+    expect(deleted).toEqual(["a"]);
+  });
+  it("a split on today's weekday stops a running timer, releases the wake lock and says so; another day leaves it", async () => {
+    const timer = createSharedTimer(() => clock);
+    timer.controller.start("a", 10 * MIN);
+    mountPage(timer);
+    await flush();
+    inDay(1, "a").click();
+    await submit();
+    expect(timer.controller.snapshot().phase).toBe("running");
+    expect(wake).toEqual([]);
+    inDay(3, "a").click();
+    await submit();
+    expect(timer.controller.snapshot().phase).toBe("idle");
+    expect(wake).toEqual(["release"]);
+    expect(toastText()).toBe("Timer stopped");
+  });
+  it("a split on today's weekday stops a paused timer", async () => {
+    const timer = createSharedTimer(() => clock);
+    timer.controller.start("a", 10 * MIN);
+    timer.controller.pause();
+    mountPage(timer);
+    await flush();
+    inDay(3, "a").click();
+    await submit();
+    expect(timer.controller.snapshot()).toMatchObject({ phase: "idle", paused: false });
+    expect(wake).toEqual(["release"]);
+  });
+  it("removing today's weekday stops the timer too", async () => {
+    const timer = createSharedTimer(() => clock);
+    timer.controller.start("a", 10 * MIN);
+    mountPage(timer);
+    await flush();
+    inDay(3, "a").click();
+    await del();
+    expect(timer.controller.snapshot().phase).toBe("idle");
+    expect(toastText()).toBe("Removed Scales from Wednesday, timer stopped · Undo");
+  });
+  it("after a split save, focus lands on an element still in the DOM", async () => {
+    mountPage();
+    await flush();
+    inDay(1, "a").click();
+    await submit();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement!.isConnected).toBe(true);
   });
 });
 
@@ -439,7 +663,7 @@ describe("edit page in the app", () => {
   it("renaming on #/edit shows on Today after Back", async () => {
     mountApp();
     await nav("#/edit");
-    edit("a").click();
+    editAll("a");
     field("#task-name").value = "Renamed scales";
     await submit();
     await nav("#/today");
@@ -470,7 +694,7 @@ describe("edit page in the app", () => {
     await flush();
     actBtn("a").click();
     await nav("#/edit");
-    edit("a").click();
+    editAll("a");
     field("#task-minutes").value = "2";
     await submit();
     await nav("#/today");
@@ -520,7 +744,7 @@ describe("edit page in the app", () => {
     await nav("#/edit");
     const releases = () => wake.filter((w) => w === "release").length;
     const before = releases();
-    edit("a").click();
+    editAll("a");
     await del();
     expect(timer.controller.snapshot().phase).toBe("idle");
     expect(releases()).toBe(before + 1);
@@ -534,7 +758,7 @@ describe("edit page in the app", () => {
   it("leaving with the sheet open leaves no sheet and no live toast timer", async () => {
     mountApp();
     await nav("#/edit");
-    edit("a").click();
+    editAll("a");
     await del();
     const t = timers[timers.length - 1]!;
     edit("b").click();

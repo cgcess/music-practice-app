@@ -1,6 +1,6 @@
 import type { Store } from "../data/store";
 import type { Config } from "../config";
-import { todayLocal } from "../dates";
+import { dayOfWeek, todayLocal } from "../dates";
 import type { Settings, Task } from "../data/schema";
 import { dailySelection } from "../sr/scheduler";
 import { rateOnDay } from "./rating";
@@ -13,6 +13,14 @@ export interface PortDeps {
   getEffectiveConfig: (s?: Settings | null) => Config;
   /** Local date "YYYY-MM-DD"; defaults to the device clock. */
   today?: () => string;
+}
+
+/** The weekdays left after dropping `day`; throws when the task does not run on `day` or it would be the only one. */
+function remainingDays(days: Task["days"], day: number): number[] {
+  const all = days === "daily" ? [0, 1, 2, 3, 4, 5, 6] : [...days];
+  if (!all.includes(day)) throw new Error("Task does not run on that day");
+  if (all.length < 2) throw new Error("A task needs at least one day");
+  return all.filter((d) => d !== day);
 }
 
 /**
@@ -52,6 +60,38 @@ export function makeTodayPort(
     },
     async restoreTask(snapshot) {
       await store.putTask(snapshot);
+    },
+    async splitTask(id, day, patch) {
+      const old = await store.getTask(id);
+      if (!old) throw new Error("Task not found");
+      const rest = remainingDays(old.days, day);
+      // The completion belongs to the day it was done on; moving it avoids counting it twice (summary, due).
+      const moves = day === dayOfWeek(today());
+      const created: Task = {
+        id: deps.newId(),
+        name: patch.name,
+        minutes: patch.minutes,
+        days: patch.days,
+        lastCompletedOn: moves ? old.lastCompletedOn : null,
+        createdAt: deps.nowIso(),
+      };
+      await store.putTask(created);
+      try {
+        await store.putTask({ ...old, days: rest, lastCompletedOn: moves ? null : old.lastCompletedOn });
+      } catch (e) {
+        try {
+          await store.deleteTask(created.id);
+        } catch {
+          // The original error is the one worth reporting.
+        }
+        throw e;
+      }
+    },
+    async removeDay(id, day) {
+      const old = await store.getTask(id);
+      if (!old) throw new Error("Task not found");
+      await store.putTask({ ...old, days: remainingDays(old.days, day) });
+      return old;
     },
     async setCompleted(id, date) {
       const task = await store.getTask(id);

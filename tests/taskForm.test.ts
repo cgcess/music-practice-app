@@ -27,7 +27,7 @@ describe("taskForm", () => {
     document.body.appendChild(row);
     const focused: (string | undefined)[] = [];
     form = createTaskForm({
-      port: { addTask: async () => {}, updateTask: async () => {}, deleteTask: async () => ({ ...item, createdAt: "" }), restoreTask: async () => {} },
+      port: { addTask: async () => {}, updateTask: async () => {}, deleteTask: async () => ({ ...item, createdAt: "" }), restoreTask: async () => {}, splitTask: async () => {}, removeDay: async () => ({ ...item, createdAt: "" }) },
       onChanged: () => {},
       returnFocus: (t) => focused.push(t?.id),
     });
@@ -50,7 +50,7 @@ describe("taskForm", () => {
   });
   it("dispose closes an open sheet", () => {
     form = createTaskForm({
-      port: { addTask: async () => {}, updateTask: async () => {}, deleteTask: async () => ({ ...item, createdAt: "" }), restoreTask: async () => {} },
+      port: { addTask: async () => {}, updateTask: async () => {}, deleteTask: async () => ({ ...item, createdAt: "" }), restoreTask: async () => {}, splitTask: async () => {}, removeDay: async () => ({ ...item, createdAt: "" }) },
       onChanged: () => {},
     });
     form.open();
