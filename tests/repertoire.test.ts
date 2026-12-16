@@ -272,6 +272,18 @@ describe("repertoire dots and rating (t028)", () => {
     await click(li("a").querySelector(".row-body"));
     expect(document.querySelector(".sheet")).not.toBeNull();
   });
+  it("a keyboard-reachable Rate control opens the reveal and focuses a rate button; rows rated today have none", async () => {
+    songs[1] = { ...songs[1]!, ratedToday: true };
+    await mount();
+    expect(li("b").querySelector("button.rate-open")).toBeNull();
+    const ctl = li("a").querySelector<HTMLButtonElement>("button.rate-open")!;
+    expect(ctl.getAttribute("aria-label")).toBe("Rate Autumn Leaves");
+    ctl.click();
+    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    expect(li("a").classList.contains("open")).toBe(true);
+    expect(document.activeElement).toBe(li("a").querySelector("button.rate-rough"));
+    expect(document.querySelector(".sheet")).toBeNull();
+  });
   it("a row rated today has no rate buttons and cannot be revealed", async () => {
     songs[0] = { ...songs[0]!, ratedToday: true };
     await mount();

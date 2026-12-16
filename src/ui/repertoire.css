@@ -19,3 +19,6 @@
 .song .dot-ok { background: var(--accent); }
 .song .dot-well { background: var(--success); }
 .song .dot.hollow { background: transparent; border: 1.5px solid var(--label-2); }
+.song .rate-open { position: absolute; top: 0; right: 28px; bottom: 0; min-width: 44px; padding: 0 var(--space-2); border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-small); font-weight: 600; }
+.song.open .rate-open, .song.dragging .rate-open { visibility: hidden; }
+.repertoire .song:not(.rated) .row-body { padding-right: 76px; }

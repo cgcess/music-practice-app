@@ -118,7 +118,21 @@ export function repertoireView(
     );
     const cls = "song" + (s.ratedToday ? " rated" : "") + (open ? " open" : "");
     if (!interactive) return h("li", { class: cls, "data-id": s.id }, body);
-    const li = h("li", { class: cls, "data-id": s.id }, reveal.actions(s.id, s.title, (r) => void rate(s, r)), body);
+    const rateBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "rate-open",
+        "aria-label": `Rate ${s.title}`,
+        onClick: () => {
+          reveal.set(s.id);
+          // Rate buttons are visibility:hidden until the row opens; focus once the open styles apply.
+          requestAnimationFrame(() => el.querySelector<HTMLElement>(`li[data-id="${s.id}"] button.rate`)?.focus());
+        },
+      },
+      "Rate",
+    );
+    const li = h("li", { class: cls, "data-id": s.id }, reveal.actions(s.id, s.title, (r) => void rate(s, r)), body, rateBtn);
     reveal.bind(li, s.id);
     return li;
   };

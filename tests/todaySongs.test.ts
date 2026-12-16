@@ -9,7 +9,7 @@ import { todayView, type TodayEnv } from "../src/ui/today";
 const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
-const snapOf = (id: string): SongSnapshot => ({ id, title: id, dueDate: "2026-10-20", ease: 2.5, intervalDays: 1, lastReviewed: null, createdAt: "2026-10-01T09:00:00+00:00" });
+const snapOf = (id: string): SongSnapshot => ({ id, title: id, dueDate: "2026-10-20", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "2026-10-01T09:00:00+00:00" });
 
 let songs: TodaySong[];
 let spd: number;

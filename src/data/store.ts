@@ -92,7 +92,11 @@ export class Store {
         gaveUp = true;
         rej(new Error("Close other open copies of the app, then reload"));
       };
-      r.onerror = () => rej(r.error);
+      r.onerror = () => {
+        // Only an aborted upgrade is known to leave the stored data as it was.
+        const note = r.error?.name === "AbortError" ? " (your data is unchanged)" : "";
+        rej(new Error(`Could not open the database${note}: ${r.error?.message || r.error?.name || "unknown error"}`));
+      };
     });
     this.dbp = p;
     // A failed open must not be cached, so a later call can retry.

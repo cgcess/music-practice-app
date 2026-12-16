@@ -66,7 +66,7 @@ export interface SongSnapshot extends SongItem {
   intervalDays: number;
   lastReviewed: string | null;
   /** Always present on records the app returns; optional so older stubs still type-check. Undo restores it as given. */
-  extraOn?: string | null;
+  extraOn: string | null;
   createdAt: string;
 }
 /** One Repertoire row: the song plus its strength group and whether it was already rated today. */

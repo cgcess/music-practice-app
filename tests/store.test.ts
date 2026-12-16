@@ -74,8 +74,15 @@ describe("store IndexedDB upgrade", () => {
     await putRaw(raw, "songs", v2Song);
     await putRaw(raw, "songs", { ...v2Song, id: "old-2", lastReviewed: null, extraOn: null });
     await putRaw(raw, "tasks", task());
+    await new Promise<void>((res, rej) => {
+      const tx = raw.transaction("settings", "readwrite");
+      tx.objectStore("settings").put(settings(), "settings");
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
     raw.close();
     const st = new Store(nm);
+    expect(await st.getSettings()).toEqual(settings());
     expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
     expect((await st.listSongs()).map((x) => x.id).sort()).toEqual(["old-1", "old-2"]);
     expect(await st.listTasks()).toEqual([task()]);

@@ -36,7 +36,7 @@ const emptyPort: TodayPort = {
   getTempo: async () => config.metronome.defaultBpm,
   setTempo: async () => {},
   listTodaySongs: async () => ({ songsPerDay: config.songsPerDay, songs: [] }),
-  rateTodaySong: async (id) => ({ id, title: "", dueDate: "1970-01-01", ease: 2.5, intervalDays: 1, lastReviewed: null, createdAt: "" }),
+  rateTodaySong: async (id) => ({ id, title: "", dueDate: "1970-01-01", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
   restoreTodaySong: async () => {},
   repertoireStrength: async () => ({ well: 0, okay: 0, poorly: 0, fresh: 0 }),
 };
