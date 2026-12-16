@@ -82,7 +82,7 @@ export function buildRoutes(deps: ViewDeps): AppRoute[] {
   const onImported = () => {
     if (!isActive(timer.controller.snapshot())) return;
     timer.controller.stop();
-    // With no injected env this instance holds no sentinel (defensive); Today's dispose releases the real lock.
+    // No injected env: this instance holds no sentinel; Today's dispose releases the real lock.
     const fb = deps.todayEnv?.feedback ?? createFeedback(browserFeedbackEnv());
     fb.releaseWakeLock();
     if (!deps.todayEnv?.feedback) fb.dispose();
