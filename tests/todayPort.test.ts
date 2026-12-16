@@ -75,6 +75,19 @@ describe("todayPort", () => {
     await expect(port.setTempo(100.5)).rejects.toBeInstanceOf(ValidationError);
     expect(await port.getTempo()).toBe(90);
   });
+  it("pattern: default without a record, round trip, mismatch rejected, setTempo keeps it", async () => {
+    const { port, store } = setup();
+    const def = { beats: config.metronome.defaultBeats, pattern: [true, true, true, true] };
+    expect(await port.getPattern()).toEqual(def);
+    await port.setPattern(4, [false, true, false, true]);
+    expect(await port.getPattern()).toEqual({ beats: 4, pattern: [false, true, false, true] });
+    await port.setPattern(3, [true, false, true]);
+    expect(await store.getSettings()).toMatchObject({ metronomeBeats: 3, metronomePattern: [true, false, true] });
+    await expect(port.setPattern(4, [true, true])).rejects.toBeInstanceOf(ValidationError);
+    await expect(port.setPattern(8, Array(8).fill(true))).rejects.toBeInstanceOf(ValidationError);
+    await port.setTempo(120);
+    expect(await port.getPattern()).toEqual({ beats: 3, pattern: [true, false, true] });
+  });
   it("overtime:false settings show 0:00 and time is up in the Today deck", async () => {
     const { port, store } = setup();
     await store.putSettings({
@@ -84,6 +97,8 @@ describe("todayPort", () => {
       timerVibrate: false,
       timerOvertime: false,
       metronomeBpm: 100,
+      metronomeBeats: 4,
+      metronomePattern: [true, true, true, true],
     });
     expect(await port.getTimerPrefs()).toEqual({ sound: false, vibrate: false, overtime: false });
     await port.addTask({ name: "S", minutes: 1, days: "daily" });
@@ -154,7 +169,7 @@ describe("todayPort songs (t014)", () => {
     await store.putSettings({ ...settingsRec, songsPerDay: spd });
     for (const s of songs) await store.putSong(s);
   };
-  const settingsRec = { songsPerDay: 3, suggestionPeriod: "daily" as const, timerSound: true, timerVibrate: false, timerOvertime: true, metronomeBpm: 100 };
+  const settingsRec = { songsPerDay: 3, suggestionPeriod: "daily" as const, timerSound: true, timerVibrate: false, timerOvertime: true, metronomeBpm: 100, metronomeBeats: 4, metronomePattern: [true, true, true, true] };
   const fut = (id: string, dueDate: string, o = {}) => song({ id, dueDate, lastReviewed: null, ...o });
 
   it("top-up persists dueDate = today, reload gives the same list, dueText reads today", async () => {

@@ -1,5 +1,6 @@
 import { migrate } from "./migrate";
 import { addExtraOn } from "./migrations/v2-to-v3";
+import { addBeatPattern } from "./migrations/v3-to-v4";
 import {
   schemaVersion,
   validateSettings,
@@ -14,8 +15,8 @@ import {
 
 export const DEFAULT_DB = "music-practice";
 const SETTINGS_KEY = "settings";
-/** IndexedDB version; independent of schemaVersion. 1 = shipped stores, 2 = songs gain extraOn. */
-const IDB_VERSION = 2;
+/** IndexedDB version; independent of schemaVersion. 1 = shipped stores, 2 = songs gain extraOn, 3 = settings gain the beat pattern. */
+const IDB_VERSION = 3;
 
 export interface BackupData {
   tasks: Task[];
@@ -71,6 +72,14 @@ export class Store {
             if (!c) return;
             c.update(addExtraOn(c.value as object));
             c.continue();
+          };
+        }
+        if (ev.oldVersion >= 1 && ev.oldVersion < 3) {
+          // The settings record (if any) gains the default beat pattern; fresh databases never hold one.
+          const st = r.transaction!.objectStore("settings");
+          const cur = st.get(SETTINGS_KEY);
+          cur.onsuccess = () => {
+            if (cur.result && typeof cur.result === "object") st.put(addBeatPattern(cur.result as object), SETTINGS_KEY);
           };
         }
       };

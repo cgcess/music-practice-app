@@ -80,6 +80,7 @@ function makePort(): TodayPort {
     getTimerPrefs: async () => ({ sound: true, vibrate: true, overtime: true }),
     getTempo: async () => 100,
     setTempo: async () => {},
+    getPattern: async () => ({ beats: 4, pattern: [true, true, true, true] }), setPattern: async () => {},
     listTodaySongs: async () => ({ songsPerDay: 0, songs: [] }),
     rateTodaySong: async (id) => ({ id, title: "", dueDate: "2026-10-21", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
     restoreTodaySong: async () => {},

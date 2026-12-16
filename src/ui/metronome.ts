@@ -48,7 +48,7 @@ export interface MetronomePanel {
  * Going to the background stops it and closes the context; the user presses Play again (fresh gesture).
  */
 export function createMetronomePanel(opts: {
-  port: Pick<TodayPort, "getTempo" | "setTempo">;
+  port: Pick<TodayPort, "getTempo" | "setTempo" | "getPattern" | "setPattern">;
   env: MetronomeEnv;
   layout?: MetronomeLayout;
   /** Called after play/stop changes, so the host can switch its layout. */
@@ -60,6 +60,9 @@ export function createMetronomePanel(opts: {
 
   let bpm = m.defaultBpm;
   let touched = false;
+  let beats = m.defaultBeats;
+  let pattern: boolean[] = Array(m.defaultBeats).fill(true);
+  let patternTouched = false;
   let wasPlaying = false;
   let disposed = false;
   let ctx: MetronomeAudioContext | null = null;
@@ -77,9 +80,9 @@ export function createMetronomePanel(opts: {
     }
   };
 
-  const click = (time: number) => {
+  const click = (time: number, beat: number) => {
     const c = ctx;
-    if (!c) return;
+    if (!c || !pattern[beat]) return;
     const osc = c.createOscillator();
     const gain = c.createGain();
     osc.frequency.value = m.clickHz;
@@ -108,10 +111,14 @@ export function createMetronomePanel(opts: {
     onInput: () => setBpm(Number(slider.value)),
     onChange: () => commit(),
   });
+  const sigNum = h("span", { class: "metro-sig-num" });
+  const sigBtn = h("button", { type: "button", class: "metro-sig", onClick: () => cycleBeats() }, sigNum, h("span", { class: "metro-sig-den", "aria-hidden": "true" }, "4"));
+  const beatsEl = h("div", { class: "metro-beats", role: "group", "aria-label": "Beats" });
+  const barRow = h("div", { class: "metro-bar" }, sigBtn, beatsEl);
   const errorEl = h("p", { class: "metro-error", "aria-live": "assertive" });
   const tempoRow = h("div", { class: "metro-tempo", role: "group", "aria-label": "Tempo" }, decBtn, bpmEl, incBtn);
   const playRow = h("div", { class: "metro-playrow" }, slider, playBtn);
-  const el = h("section", { class: "metronome", "aria-label": "Metronome", "data-layout": opts.layout ?? "deck" }, tempoRow, playRow, errorEl);
+  const el = h("section", { class: "metronome", "aria-label": "Metronome", "data-layout": opts.layout ?? "deck" }, tempoRow, barRow, playRow, errorEl);
 
   const sync = () => {
     numEl.textContent = String(bpm);
@@ -129,6 +136,45 @@ export function createMetronomePanel(opts: {
       opts.onChange?.();
     }
   };
+  const syncBar = () => {
+    sigNum.textContent = String(beats);
+    sigBtn.setAttribute("aria-label", `Beats per bar, ${beats}, change`);
+    beatsEl.dataset.beats = String(beats);
+    beatsEl.replaceChildren(
+      ...pattern.map((on, i) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: on ? "metro-beat" : "metro-beat off",
+            "aria-label": `Beat ${i + 1}, ${on ? "click" : "silent"}`,
+            "aria-pressed": String(on),
+            onClick: () => toggleBeat(i),
+          },
+          h("span", { class: "metro-head", "aria-hidden": "true" }),
+        ),
+      ),
+    );
+  };
+  const commitPattern = () => {
+    errorEl.textContent = "";
+    port.setPattern(beats, [...pattern]).catch((e: unknown) => {
+      if (!disposed) errorEl.textContent = e instanceof Error ? e.message : "Could not save pattern";
+    });
+  };
+  const setPattern = (b: number, p: boolean[]) => {
+    patternTouched = true;
+    beats = b;
+    pattern = p;
+    syncBar();
+    commitPattern();
+  };
+  const cycleBeats = () => {
+    const next = beats >= m.beatsMax ? m.beatsMin : beats + 1;
+    // Growing appends clicking beats; shrinking drops the last ones.
+    setPattern(next, Array.from({ length: next }, (_, i) => pattern[i] ?? true));
+  };
+  const toggleBeat = (i: number) => setPattern(beats, pattern.map((on, j) => (j === i ? !on : on)));
   const setBpm = (n: number) => {
     touched = true;
     bpm = clamp(n);
@@ -167,6 +213,7 @@ export function createMetronomePanel(opts: {
       schedule: click,
       every: env.every,
       bpm: () => bpm,
+      beats: () => beats,
       lookaheadMs: m.lookaheadMs,
       tickMs: m.tickMs,
     });
@@ -179,12 +226,22 @@ export function createMetronomePanel(opts: {
   });
 
   sync();
+  syncBar();
   void port
     .getTempo()
     .then((b) => {
       if (disposed || touched) return;
       bpm = clamp(b);
       sync();
+    })
+    .catch(() => {});
+  void port
+    .getPattern()
+    .then((p) => {
+      if (disposed || patternTouched) return;
+      beats = p.beats;
+      pattern = [...p.pattern];
+      syncBar();
     })
     .catch(() => {});
 

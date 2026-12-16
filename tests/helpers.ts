@@ -10,4 +10,5 @@ export const song = (o: Partial<Song> = {}): Song => ({
 });
 export const settings = () => ({
   songsPerDay: 3, suggestionPeriod: "daily" as const, timerSound: true, timerVibrate: false, timerOvertime: true, metronomeBpm: 100,
+  metronomeBeats: 4, metronomePattern: [true, true, true, true],
 });

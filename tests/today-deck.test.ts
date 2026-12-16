@@ -47,6 +47,7 @@ async function mount() {
     getTimerPrefs: async () => ({ sound: false, vibrate: false, overtime: true }),
     getTempo: async () => 92,
     setTempo: async () => {},
+    getPattern: async () => ({ beats: 4, pattern: [true, true, true, true] }), setPattern: async () => {},
     listTodaySongs: async () => ({ songsPerDay, songs: songs.map((s) => ({ ...s })) }),
     rateTodaySong: async (id) => ({ id, title: "", dueDate: "2026-10-23", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
     restoreTodaySong: async () => {},

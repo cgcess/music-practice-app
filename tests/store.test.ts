@@ -91,6 +91,51 @@ describe("store IndexedDB upgrade", () => {
     expect(await again.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
     await again.close();
   });
+  const rawVersion = (name: string, version: number) =>
+    new Promise<IDBDatabase>((res, rej) => {
+      const r = indexedDB.open(name, version);
+      r.onupgradeneeded = () => {
+        for (const [n, o] of [["tasks", { keyPath: "id" }], ["songs", { keyPath: "id" }], ["settings", undefined]] as const) {
+          if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, o);
+        }
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  const putSettingsRaw = (db: IDBDatabase, v: unknown) =>
+    new Promise<void>((res, rej) => {
+      const tx = db.transaction("settings", "readwrite");
+      tx.objectStore("settings").put(v, "settings");
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  const { metronomeBeats: _mb, metronomePattern: _mp, ...sixField } = settings();
+
+  it("upgrades a v2 database: a 6-field settings record gains the default pattern", async () => {
+    const nm = name();
+    const raw = await rawVersion(nm, 2);
+    await putSettingsRaw(raw, sixField);
+    raw.close();
+    const st = new Store(nm);
+    expect(await st.getSettings()).toEqual(settings());
+    await st.close();
+  });
+  it("upgrades a v1 database: a 6-field settings record gains the default pattern", async () => {
+    const nm = name();
+    const raw = await openRaw(nm);
+    await putSettingsRaw(raw, sixField);
+    raw.close();
+    const st = new Store(nm);
+    expect(await st.getSettings()).toEqual(settings());
+    await st.close();
+  });
+  it("upgrades a v2 database with no settings record", async () => {
+    const nm = name();
+    (await rawVersion(nm, 2)).close();
+    const st = new Store(nm);
+    expect(await st.getSettings()).toBeNull();
+    await st.close();
+  });
   it("keeps an existing extraOn and works on a fresh database", async () => {
     const nm = name();
     const raw = await openRaw(nm);

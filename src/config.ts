@@ -42,6 +42,10 @@ export const config = {
     defaultBpm: DEFAULT_METRONOME_BPM,
     minBpm: 30,
     maxBpm: 240,
+    /** Bar length bounds and default (beats per bar). */
+    beatsMin: 2,
+    beatsMax: 7,
+    defaultBeats: 4,
     step: 1,
     /** How far ahead of the audio clock clicks are queued, in ms. */
     lookaheadMs: 100,

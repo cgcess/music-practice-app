@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { isLocalDate } from "../dates";
 
-export const schemaVersion = 3;
+export const schemaVersion = 4;
 
 export interface Task {
   id: string;
@@ -29,6 +29,10 @@ export interface Settings {
   timerVibrate: boolean;
   timerOvertime: boolean;
   metronomeBpm: number;
+  /** Bar length, config.metronome.beatsMin..beatsMax. */
+  metronomeBeats: number;
+  /** Per-beat click (true) or silent (false); length === metronomeBeats. */
+  metronomePattern: boolean[];
 }
 export type RecordType = "task" | "song" | "settings";
 
@@ -141,7 +145,12 @@ export function validateSong(v: unknown): Song {
 
 export function validateSettings(v: unknown): Settings {
   const o = obj(v, "settings");
-  exactKeys(o, ["songsPerDay", "suggestionPeriod", "timerSound", "timerVibrate", "timerOvertime", "metronomeBpm"], "settings");
+  exactKeys(o, ["songsPerDay", "suggestionPeriod", "timerSound", "timerVibrate", "timerOvertime", "metronomeBpm", "metronomeBeats", "metronomePattern"], "settings");
+  const beats = int(o.metronomeBeats, "settings.metronomeBeats", config.metronome.beatsMin, config.metronome.beatsMax);
+  if (!Array.isArray(o.metronomePattern) || o.metronomePattern.length !== beats) {
+    throw new ValidationError("settings.metronomePattern: expected an array with one entry per beat");
+  }
+  const pattern = o.metronomePattern.map((b, i) => bool(b, `settings.metronomePattern[${i}]`));
   if (o.suggestionPeriod !== "daily" && o.suggestionPeriod !== "weekly") {
     throw new ValidationError('settings.suggestionPeriod: expected "daily" | "weekly"');
   }
@@ -152,6 +161,8 @@ export function validateSettings(v: unknown): Settings {
     timerVibrate: bool(o.timerVibrate, "settings.timerVibrate"),
     timerOvertime: bool(o.timerOvertime, "settings.timerOvertime"),
     metronomeBpm: int(o.metronomeBpm, "settings.metronomeBpm", config.metronome.minBpm, config.metronome.maxBpm),
+    metronomeBeats: beats,
+    metronomePattern: pattern,
   };
 }
 

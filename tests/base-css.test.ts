@@ -76,6 +76,18 @@ describe("base.css", () => {
 
 describe("today.css", () => {
   const today = readFileSync("src/ui/today.css", "utf8");
+  it("beat buttons keep 44px targets (6-7 beats may shrink: accepted gap)", () => {
+    const rule = /\.metro-beat\s*\{[^}]*\}/.exec(today)![0];
+    expect(rule).toMatch(/min-height:\s*44px/);
+    const sig = /\.metro-sig\s*\{[^}]*\}/.exec(today)![0];
+    expect(sig).toMatch(/min-width:\s*44px/);
+    expect(sig).toMatch(/min-height:\s*44px/);
+    // Up to 5 beats fit 44px each at 320px: 276px row (22px gutters) less the 44px sig key and a 4px gap = 228px / 5 = 45.6px.
+    expect((320 - 44 - 44 - 4) / 5).toBeGreaterThanOrEqual(44);
+    expect(/\.metro-bar\s*\{[^}]*gap:\s*4px/.test(today)).toBe(true);
+    expect(/\.metro-beats\s*\{[^}]*gap:\s*0/.test(today)).toBe(true);
+    expect(rule).toMatch(/flex:\s*1 1 0/);
+  });
   it("three-digit tempos fit between the 72px keys at 320px, with a fallback-font note", () => {
     const rule = /\.metro-bpm\s*\{[^}]*\}/.exec(today)![0];
     const m = /calc\(\(100vw - (\d+)px\) \/ ([\d.]+)\)/.exec(rule)!;

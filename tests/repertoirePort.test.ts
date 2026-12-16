@@ -97,7 +97,7 @@ describe("repertoirePort", () => {
     });
     it("keeps other settings and persists across a second port on the same store", async () => {
       const { port, store } = setup();
-      await store.putSettings({ songsPerDay: 3, suggestionPeriod: "weekly", timerSound: false, timerVibrate: true, timerOvertime: false, metronomeBpm: 80 });
+      await store.putSettings({ songsPerDay: 3, suggestionPeriod: "weekly", timerSound: false, timerVibrate: true, timerOvertime: false, metronomeBpm: 80, metronomeBeats: 4, metronomePattern: [true, true, true, true] });
       await port.setSongsPerDay(7);
       expect(await makeRepertoirePort(store, deps()).getSongsPerDay()).toBe(7);
       expect(await store.getSettings()).toMatchObject({ suggestionPeriod: "weekly", timerSound: false, metronomeBpm: 80, songsPerDay: 7 });

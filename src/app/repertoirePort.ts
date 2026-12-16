@@ -73,6 +73,8 @@ export function makeRepertoirePort(
         timerVibrate: eff.timer.vibrate,
         timerOvertime: eff.timer.overtime,
         metronomeBpm: eff.metronome.bpm,
+        metronomeBeats: eff.metronome.defaultBeats,
+        metronomePattern: Array(eff.metronome.defaultBeats).fill(true),
       };
       await store.putSettings({ ...base, songsPerDay: value });
     },

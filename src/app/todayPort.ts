@@ -115,8 +115,33 @@ export function makeTodayPort(
         timerVibrate: eff.timer.vibrate,
         timerOvertime: eff.timer.overtime,
         metronomeBpm: eff.metronome.bpm,
+        metronomeBeats: eff.metronome.defaultBeats,
+        metronomePattern: Array(eff.metronome.defaultBeats).fill(true),
       };
       await store.putSettings({ ...base, metronomeBpm: bpm });
+    },
+    async getPattern() {
+      const cur = await store.getSettings();
+      if (!cur) {
+        const beats = deps.getEffectiveConfig(null).metronome.defaultBeats;
+        return { beats, pattern: Array<boolean>(beats).fill(true) };
+      }
+      return { beats: cur.metronomeBeats, pattern: [...cur.metronomePattern] };
+    },
+    async setPattern(beats, pattern) {
+      const cur = await store.getSettings();
+      const eff = deps.getEffectiveConfig(cur);
+      const base: Settings = cur ?? {
+        songsPerDay: eff.songsPerDay,
+        suggestionPeriod: eff.suggestionPeriod,
+        timerSound: eff.timer.sound,
+        timerVibrate: eff.timer.vibrate,
+        timerOvertime: eff.timer.overtime,
+        metronomeBpm: eff.metronome.bpm,
+        metronomeBeats: eff.metronome.defaultBeats,
+        metronomePattern: Array(eff.metronome.defaultBeats).fill(true),
+      };
+      await store.putSettings({ ...base, metronomeBeats: beats, metronomePattern: [...pattern] });
     },
     async listTodaySongs() {
       const { songs, songsPerDay, day } = await topUpToday(store, deps);

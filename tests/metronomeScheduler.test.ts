@@ -4,11 +4,16 @@ import { createScheduler } from "../src/ui/metronomeScheduler";
 function rig(bpm = 120, lookaheadMs = 100, tickMs = 25) {
   let now = 10;
   let bp = bpm;
+  let bt = 4;
   const times: number[] = [];
+  const beats: number[] = [];
   let tick: (() => void) | null = null;
   const s = createScheduler({
     audioNow: () => now,
-    schedule: (t) => times.push(t),
+    schedule: (t, b) => {
+      times.push(t);
+      beats.push(b);
+    },
     every: (fn) => {
       tick = fn;
       return () => {
@@ -16,12 +21,15 @@ function rig(bpm = 120, lookaheadMs = 100, tickMs = 25) {
       };
     },
     bpm: () => bp,
+    beats: () => bt,
     lookaheadMs,
     tickMs,
   });
   return {
     s,
     times,
+    beats,
+    setBeats: (n: number) => (bt = n),
     setBpm: (b: number) => (bp = b),
     advance: (ms: number) => {
       now += ms / 1000;
@@ -85,5 +93,44 @@ describe("metronome scheduler", () => {
     const n = r.times.length;
     r.advance(1000);
     expect(r.times.length).toBe(n);
+  });
+  it("counts beats 0..3 in a bar of 4 and wraps", () => {
+    const r = rig(120);
+    r.s.start();
+    for (let i = 0; i < 240; i++) r.advance(25);
+    expect(r.beats.slice(0, 9)).toEqual([0, 1, 2, 3, 0, 1, 2, 3, 0]);
+  });
+  it("shrinking the bar mid-bar wraps at the next beat", () => {
+    const r = rig(120);
+    r.s.start();
+    for (let i = 0; i < 40; i++) r.advance(25); // beats 0..2 queued, counter at 3
+    const n = r.beats.length;
+    expect(r.beats.slice(0, n)).toEqual([0, 1, 2, 3, 0].slice(0, n));
+    r.setBeats(2);
+    for (let i = 0; i < 80; i++) r.advance(25);
+    const after = r.beats.slice(n);
+    expect(after.every((b) => b < 2)).toBe(true);
+    expect(after.slice(0, 4)).toEqual([0, 1, 0, 1]);
+  });
+  it("growing the bar extends it", () => {
+    const r = rig(120);
+    r.setBeats(2);
+    r.s.start();
+    for (let i = 0; i < 20; i++) r.advance(25);
+    r.setBeats(5);
+    for (let i = 0; i < 200; i++) r.advance(25);
+    expect(r.beats).toContain(4);
+    expect(r.beats.slice(-6)).toEqual([...r.beats.slice(-6)]);
+    const k = r.beats.indexOf(4);
+    expect(r.beats.slice(k - 4, k + 1)).toEqual([0, 1, 2, 3, 4]);
+  });
+  it("stop then start begins at beat 0", () => {
+    const r = rig(120);
+    r.s.start();
+    for (let i = 0; i < 30; i++) r.advance(25);
+    r.s.stop();
+    const n = r.beats.length;
+    r.s.start();
+    expect(r.beats[n]).toBe(0);
   });
 });

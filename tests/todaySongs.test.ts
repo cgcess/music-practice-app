@@ -37,6 +37,7 @@ const port = (): TodayPort => ({
   getTimerPrefs: async () => ({ sound: false, vibrate: false, overtime: true }),
   getTempo: async () => 100,
   setTempo: async () => {},
+  getPattern: async () => ({ beats: 4, pattern: [true, true, true, true] }), setPattern: async () => {},
   listTodaySongs: async () => {
     if (songGate) await songGate;
     if (songFail) throw new Error("songs unavailable");

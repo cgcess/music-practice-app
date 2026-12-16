@@ -17,6 +17,11 @@ describe("fixtures", () => {
     expect(vals.some((v: string | null) => v !== null)).toBe(true);
     expect(vals).toContain(null);
   });
+  it("has a v4 fixture with a non-default pattern", () => {
+    const st = JSON.parse(readFileSync(join(dir, "v4-beats.json"), "utf8")).data.settings;
+    expect(st.metronomeBeats).toBe(4);
+    expect(st.metronomePattern).toEqual([false, true, false, true]);
+  });
   it.each(files)("%s validates and migrates to current", async (f) => {
     const text = readFileSync(join(dir, f), "utf8");
     const s = new Store(`fixture-${f}`);
@@ -28,6 +33,11 @@ describe("fixtures", () => {
     // v1 and v2 fixtures predate extraOn: the v2 -> v3 migration sets it to null on every song.
     if (f.startsWith("v1-") || f.startsWith("v2-")) {
       expected.songs = expected.songs.map((x: object) => ({ ...x, extraOn: null }));
+    }
+    // v1..v3 fixtures predate the beat pattern: the v3 -> v4 migration sets 4 beats, all on.
+    if (!f.startsWith("v4-") && expected.settings) {
+      expected.settings.metronomeBeats = 4;
+      expected.settings.metronomePattern = [true, true, true, true];
     }
     expect(out.data).toEqual(expected);
     await s.close();

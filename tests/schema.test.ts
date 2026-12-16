@@ -67,7 +67,22 @@ describe("settings and records", () => {
     expect(() => validateSettings({ ...settings(), timerSound: "yes" })).toThrow(ValidationError);
     expect(() => validateSettings({ ...settings(), extra: true })).toThrow(/unknown field/);
   });
-  it("has schemaVersion 3", () => expect(schemaVersion).toBe(3));
+  it("has schemaVersion 4", () => expect(schemaVersion).toBe(4));
+  it("rejects a bad bar length or pattern", () => {
+    const pat = (n: number) => Array(n).fill(true);
+    for (const b of [1, 8, 4.5]) {
+      expect(() => validateSettings({ ...settings(), metronomeBeats: b, metronomePattern: pat(Math.round(b)) })).toThrow(ValidationError);
+    }
+    expect(() => validateSettings({ ...settings(), metronomeBeats: 4, metronomePattern: pat(3) })).toThrow(/one entry per beat/);
+    expect(() => validateSettings({ ...settings(), metronomePattern: [true, true, true, 1] })).toThrow(ValidationError);
+    expect(() => validateSettings({ ...settings(), metronomePattern: "tttt" })).toThrow(ValidationError);
+    const { metronomeBeats: _b, ...noBeats } = settings();
+    expect(() => validateSettings(noBeats)).toThrow(/missing field "metronomeBeats"/);
+    const { metronomePattern: _p, ...noPat } = settings();
+    expect(() => validateSettings(noPat)).toThrow(/missing field "metronomePattern"/);
+    expect(validateSettings({ ...settings(), metronomeBeats: 7, metronomePattern: pat(7) }).metronomeBeats).toBe(7);
+    expect(validateSettings({ ...settings(), metronomeBeats: 2, metronomePattern: pat(2) }).metronomeBeats).toBe(2);
+  });
   it("rejects bad metronomeBpm", () => {
     const { metronomeBpm: _drop, ...missing } = settings();
     expect(() => validateSettings(missing)).toThrow(/missing field "metronomeBpm"/);

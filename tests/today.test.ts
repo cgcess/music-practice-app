@@ -92,6 +92,8 @@ function mk(timer?: SharedTimer) {
       tempo = b;
       tempoSaves.push(b);
     },
+    getPattern: async () => ({ beats: 4, pattern: [true, true, true, true] }),
+    setPattern: async () => {},
     listTodaySongs: async () => songState(),
     rateTodaySong: async (id, rating) => rateStub(id, rating),
     restoreTodaySong: async (snap) => {

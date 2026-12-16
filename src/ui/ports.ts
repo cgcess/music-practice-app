@@ -53,6 +53,10 @@ export interface TodayPort {
   getTempo(): Promise<number>;
   /** Persists the tempo; rejects with a validation error when out of range. */
   setTempo(bpm: number): Promise<void>;
+  /** Saved bar pattern: bar length and per-beat click (true) or silent (false); config default (all on) when nothing is saved. */
+  getPattern(): Promise<{ beats: number; pattern: boolean[] }>;
+  /** Persists the bar pattern; rejects with a validation error when the length is out of range or does not match. */
+  setPattern(beats: number, pattern: boolean[]): Promise<void>;
   /** The day's songs (rated today first, then the next to play) and the songsPerDay setting. */
   listTodaySongs(): Promise<{ songsPerDay: number; songs: TodaySong[] }>;
   /** Applies the scheduler and returns the previous record for Undo; rejects when already rated today. */
