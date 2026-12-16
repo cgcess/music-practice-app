@@ -9,20 +9,26 @@ export interface StrengthCounts {
   fresh: number;
 }
 
-/** Bucket a repertoire for the strength bar. Unreviewed songs are "fresh" whatever their ease. */
+export type StrengthKey = keyof StrengthCounts;
+
+/** One song's bucket. Unreviewed songs are "fresh" whatever their ease. */
+export function strengthOf(
+  song: { ease: number; lastReviewed: string | null },
+  sr: Pick<typeof config.sr, "wellEase" | "poorEase"> = config.sr,
+): StrengthKey {
+  if (!song.lastReviewed) return "fresh";
+  const e = round2(song.ease);
+  if (e >= sr.wellEase) return "well";
+  if (e < sr.poorEase) return "poorly";
+  return "okay";
+}
+
+/** Bucket a repertoire for the strength bar. */
 export function strengthCounts(
   songs: ReadonlyArray<{ ease: number; lastReviewed: string | null }>,
   sr: Pick<typeof config.sr, "wellEase" | "poorEase"> = config.sr,
 ): StrengthCounts {
   const c: StrengthCounts = { well: 0, okay: 0, poorly: 0, fresh: 0 };
-  for (const s of songs) {
-    if (!s.lastReviewed) c.fresh++;
-    else {
-      const e = round2(s.ease);
-      if (e >= sr.wellEase) c.well++;
-      else if (e < sr.poorEase) c.poorly++;
-      else c.okay++;
-    }
-  }
+  for (const s of songs) c[strengthOf(s, sr)]++;
   return c;
 }

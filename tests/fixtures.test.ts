@@ -11,6 +11,12 @@ describe("fixtures", () => {
   it("has at least one v1 fixture", () => {
     expect(files.some((f) => f.startsWith("v1-"))).toBe(true);
   });
+  it("has a v3 fixture with a set and a null extraOn", () => {
+    const d = JSON.parse(readFileSync(join(dir, "v3-extras.json"), "utf8")).data;
+    const vals = d.songs.map((x: { extraOn: string | null }) => x.extraOn);
+    expect(vals.some((v: string | null) => v !== null)).toBe(true);
+    expect(vals).toContain(null);
+  });
   it.each(files)("%s validates and migrates to current", async (f) => {
     const text = readFileSync(join(dir, f), "utf8");
     const s = new Store(`fixture-${f}`);
@@ -19,6 +25,10 @@ describe("fixtures", () => {
     const expected = JSON.parse(text).data;
     // v1 fixtures predate metronomeBpm: the v1 -> v2 migration adds the literal default 100.
     if (f.startsWith("v1-") && expected.settings) expected.settings.metronomeBpm = 100;
+    // v1 and v2 fixtures predate extraOn: the v2 -> v3 migration sets it to null on every song.
+    if (f.startsWith("v1-") || f.startsWith("v2-")) {
+      expected.songs = expected.songs.map((x: object) => ({ ...x, extraOn: null }));
+    }
     expect(out.data).toEqual(expected);
     await s.close();
   });

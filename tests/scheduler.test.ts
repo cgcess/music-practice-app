@@ -249,6 +249,27 @@ describe("pickOrder and dailySelection", () => {
     expect(dailySelection(songs, TODAY, 0)).toEqual([]);
     expect(dailySelection(songs, TODAY, 99)).toHaveLength(5);
   });
+  it("an extra rated today does not shrink the room: every due pick stays", () => {
+    const due5 = ["a", "b", "c", "d", "e"].map((id) => due(id, "2026-10-20"));
+    const base = dailySelection(due5, TODAY, 3).map((s) => s.id);
+    const extra = song({ id: "x", dueDate: "2026-10-30", intervalDays: 7, lastReviewed: TODAY, extraOn: TODAY });
+    const sel = dailySelection([...due5, extra], TODAY, 3).map((s) => s.id);
+    expect(sel).toHaveLength(4);
+    expect(sel).toContain("x");
+    for (const id of base) expect(sel).toContain(id);
+  });
+  it("a due pick that was rated stays a pick: it uses room", () => {
+    const due5 = ["a", "b", "c", "d", "e"].map((id) => due(id, "2026-10-20"));
+    const sel = dailySelection(due5, TODAY, 3);
+    const rated = due5.map((s) => (s.id === sel[0]!.id ? { ...rateSong(s, "ok", TODAY), extraOn: null } : s));
+    expect(dailySelection(rated, TODAY, 3)).toHaveLength(3);
+  });
+  it("songsPerDay 0 lists rated extras and no due songs", () => {
+    const due2 = ["a", "b"].map((id) => due(id, "2026-10-20"));
+    const extra = song({ id: "x", dueDate: "2026-10-30", intervalDays: 7, lastReviewed: TODAY, extraOn: TODAY });
+    expect(dailySelection([...due2, extra], TODAY, 0).map((s) => s.id)).toEqual(["x"]);
+  });
+
   it("no refill after rating: rated songs stay and count toward the cap", () => {
     const songs = ["a", "b", "c", "d", "e"].map((id) => due(id, "2026-10-20"));
     const sel = dailySelection(songs, TODAY, 3);
@@ -273,7 +294,17 @@ describe("pickOrder and dailySelection", () => {
 describe("planTopUp and cap rule (t014)", () => {
   const ids = (l: { id: string }[]) => l.map((s) => s.id);
   const fut = (id: string, dueDate: string, extra = {}) => song({ id, dueDate, lastReviewed: null, createdAt: "2026-10-01T09:00:00+00:00", ...extra });
-  it("pulls the soonest-due future songs, only as many as are missing", () => {
+  it("extras never trigger or block a top-up; an extras-only day pulls a song created today", () => {
+    const extra = song({ id: "x", dueDate: "2026-10-30", intervalDays: 7, lastReviewed: TODAY, extraOn: TODAY });
+    const later = fut("l", "2026-10-28");
+    expect(planTopUp([extra, later], TODAY, 1).map((s) => s.id)).toEqual(["l"]);
+    const newToday = fut("n", "2026-10-27", { createdAt: "2026-10-23T09:00:00" });
+    expect(planTopUp([extra, newToday], TODAY, 1).map((s) => s.id)).toEqual(["n"]);
+    // a rated pick (extraOn null) still fills its slot and keeps the created-today skip
+    const pick = { ...extra, id: "p", extraOn: null };
+    const lastPlan = planTopUp([pick, fut("d", "2026-10-25"), newToday], TODAY, 2).map((s) => s.id);
+    expect(lastPlan).toEqual(["d"]);
+  });  it("pulls the soonest-due future songs, only as many as are missing", () => {
     const songs = [fut("a", "2026-10-28"), fut("b", "2026-10-25"), fut("c", "2026-10-26"), fut("d", "2026-10-23")];
     expect(ids(planTopUp(songs, TODAY, 3))).toEqual(["b", "c"]);
     expect(ids(planTopUp(songs, TODAY, 1))).toEqual([]);
@@ -312,7 +343,9 @@ describe("planTopUp and cap rule (t014)", () => {
     expect(dailySelection(songs, TODAY, 2).every((s) => s.lastReviewed === TODAY)).toBe(true);
     expect(dailySelection(songs, TODAY, 4)).toHaveLength(4);
     expect(dailySelection(songs, TODAY, 99)).toHaveLength(5);
-    expect(dailySelection(songs, TODAY, 0)).toEqual([]);
+    // spd 0: no room for due songs, but rated songs are still listed.
+    expect(dailySelection(songs, TODAY, 0)).toEqual(dailySelection(rated, TODAY, 0));
+    expect(dailySelection(songs, TODAY, 0).map((s) => s.id).sort()).toEqual(["r1", "r2", "r3"]);
   });
   it("newSong minOffset: default range unchanged, minOffset 1 never gives today", () => {
     for (let i = 0; i < 200; i++) {

@@ -32,6 +32,10 @@ describe("dayProgress", () => {
   it("a hidden songs section (songsPerDay 0) counts as complete", () => {
     expect(run({ tasks: [task(true)], songs: [song(false)], songsPerDay: 0 }).state).toBe("done");
   });
+  it("songsPerDay 0 still counts songs rated today (extras) but not unrated ones", () => {
+    expect(run({ songsPerDay: 0, songs: [song(true), song(false)] })).toEqual({ done: 1, total: 1, fraction: 1, state: "done" });
+    expect(run({ tasks: [task(false)], songsPerDay: 0, songs: [song(true)] })).toMatchObject({ done: 1, total: 2, state: "partial" });
+  });
   it("only songs, all rated, is done", () => {
     expect(run({ songs: [song(true)] })).toEqual({ done: 1, total: 1, fraction: 1, state: "done" });
   });

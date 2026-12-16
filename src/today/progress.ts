@@ -23,7 +23,7 @@ export interface ProgressInput {
 }
 
 /**
- * Items done / items due, tasks and songs counted equally. An empty or hidden songs section adds 0.
+ * Items done / items due, tasks and songs counted equally. An empty songs section adds 0.
  * Until the songs have loaded, Day done is capped at `partial` so a reload never flashes the bloom.
  */
 export function dayProgress(i: ProgressInput): DayProgress {
@@ -34,11 +34,11 @@ export function dayProgress(i: ProgressInput): DayProgress {
     total++;
     if (isDoneToday(t, i.today)) done++;
   }
-  if (i.songsPerDay > 0) {
-    for (const s of i.songs) {
-      total++;
-      if (s.ratedToday) done++;
-    }
+  // Songs rated today always count (extras too); unrated ones only while songsPerDay > 0.
+  for (const s of i.songs) {
+    if (!s.ratedToday && i.songsPerDay <= 0) continue;
+    total++;
+    if (s.ratedToday) done++;
   }
   const fraction = total === 0 ? 0 : done / total;
   let state: DayState = total === 0 ? "rest" : done === total ? "done" : "partial";

@@ -5,6 +5,8 @@ import { makeRepertoirePort } from "../src/app/repertoirePort";
 import { config, getEffectiveConfig } from "../src/config";
 import { Store } from "../src/data/store";
 import { dueText } from "../src/sr/dueText";
+import { rateSong } from "../src/sr/scheduler";
+import { makeTodayPort } from "../src/app/todayPort";
 import { settings, song } from "./helpers";
 
 let n = 0;
@@ -66,7 +68,7 @@ describe("repertoirePort", () => {
     await expect(port.deleteSong("nope")).rejects.toThrow("Song not found");
   });
 
-  it("lists by dueDate, then title case-insensitive, then id", async () => {
+  it("never-rated songs list by dueDate, then title case-insensitive, then id", async () => {
     const { port, store } = setup();
     await store.putSettings({ ...settings(), songsPerDay: 0 });
     await store.putSong(song({ id: "3", title: "banana", dueDate: "2026-10-25", lastReviewed: null }));
@@ -293,5 +295,87 @@ describe("repertoirePort add-time due rule (t014)", () => {
       expect(listed.map((s) => s.id)).not.toContain("b");
       expect(await store.getSong("b")).toBeUndefined();
     });
+  });
+});
+
+describe("repertoirePort rating and order (t028)", () => {
+  const DAY = "2026-10-23";
+  const mk = async (spd: number, ...songs: ReturnType<typeof song>[]) => {
+    const { store, port } = setup();
+    await store.putSettings({ ...settings(), songsPerDay: spd });
+    for (const s of songs) await store.putSong(s);
+    return { store, port, today: makeTodayPort(store, deps()) };
+  };
+  const old = (id: string, o = {}) => song({ id, lastReviewed: "2026-10-01", dueDate: "2026-10-10", intervalDays: 9, ...o });
+  const fut = (id: string, o = {}) => song({ id, lastReviewed: "2026-10-20", dueDate: "2026-11-20", intervalDays: 31, ...o });
+
+  it("lists weakest first, never-rated last, with strength and ratedToday", async () => {
+    const { port } = await mk(
+      0,
+      fut("w", { ease: 2.9 }),
+      fut("p", { ease: 1.5 }),
+      fut("n", { ease: 1.3, lastReviewed: null, dueDate: "2026-10-25" }),
+      fut("o", { ease: 2.5, lastReviewed: DAY }),
+    );
+    expect(await port.listSongs()).toEqual([
+      expect.objectContaining({ id: "p", strength: "poorly", ratedToday: false }),
+      expect.objectContaining({ id: "o", strength: "okay", ratedToday: true }),
+      expect.objectContaining({ id: "w", strength: "well", ratedToday: false }),
+      expect.objectContaining({ id: "n", strength: "fresh", ratedToday: false }),
+    ]);
+  });
+  it("a song outside the selection is rated as an extra; due picks all stay; result equals rateSong except extraOn", async () => {
+    const { store, port, today } = await mk(2, old("a"), old("b"), fut("x"));
+    const picks = (await today.listTodaySongs()).songs.map((s) => s.id).sort();
+    expect(picks).toEqual(["a", "b"]);
+    const before = (await store.getSong("x"))!;
+    const snap = await port.rateSong("x", "ok");
+    expect(snap).toEqual(before);
+    const after = (await store.getSong("x"))!;
+    expect(after).toEqual({ ...rateSong(before, "ok", DAY), extraOn: DAY });
+    const sel = await today.listTodaySongs();
+    expect(sel.songs.map((s) => s.id).sort()).toEqual(["a", "b", "x"]);
+    expect(sel.songs.find((s) => s.id === "x")!.ratedToday).toBe(true);
+  });
+  it("a due pick rated from Repertoire is a pick, not an extra", async () => {
+    const { store, port } = await mk(2, old("a"), old("b"), fut("x"));
+    await port.rateSong("a", "solid");
+    expect((await store.getSong("a"))!.extraOn).toBeNull();
+  });
+  it("a song pulled ahead by the top-up in the same call is a pick", async () => {
+    const { store, port } = await mk(1, fut("f", { dueDate: "2026-10-25" }));
+    await port.rateSong("f", "ok");
+    expect((await store.getSong("f"))!.extraOn).toBeNull();
+  });
+  it("a stale extraOn on the old record never carries forward to a pick", async () => {
+    const { store, port } = await mk(1, old("a", { lastReviewed: "2026-10-10", extraOn: "2026-10-10", dueDate: "2026-10-10" }));
+    await port.rateSong("a", "ok");
+    expect((await store.getSong("a"))!.extraOn).toBeNull();
+  });
+  it("Today rating also tops up first and flags nothing for a pick", async () => {
+    const { store, today } = await mk(1, fut("f", { dueDate: "2026-10-25" }));
+    await today.rateTodaySong("f", "ok");
+    expect((await store.getSong("f"))!.extraOn).toBeNull();
+  });
+  it("a second same-day rating rejects and changes nothing", async () => {
+    const { store, port } = await mk(0, fut("x"));
+    await port.rateSong("x", "ok");
+    const rated = (await store.getSong("x"))!;
+    await expect(port.rateSong("x", "rough")).rejects.toThrow("Already rated today");
+    expect(await store.getSong("x")).toEqual(rated);
+    await expect(port.rateSong("nope", "ok")).rejects.toThrow("Song not found");
+  });
+  it("undo restores the previous record including extraOn", async () => {
+    const { store, port } = await mk(0, fut("x"));
+    const snap = await port.rateSong("x", "ok");
+    expect((await store.getSong("x"))!.extraOn).toBe(DAY);
+    await port.restoreRatedSong(snap);
+    expect(await store.getSong("x")).toEqual(snap);
+    expect(snap.extraOn).toBeNull();
+  });
+  it("songsPerDay 0: an extra is listed on Today, ratedToday", async () => {
+    const { port, today } = await mk(0, old("a"), fut("x"));
+    await port.rateSong("x", "ok");
+    expect((await today.listTodaySongs()).songs).toEqual([{ id: "x", title: "Etude", ratedToday: true }]);
   });
 });

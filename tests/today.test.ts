@@ -45,8 +45,10 @@ const task = (id: string, name: string, minutes: number, days: TaskItem["days"] 
 });
 
 // Song seam stubs; tests/todaySongs.test.ts exercises these through its own port.
-const songState = async (): Promise<{ songsPerDay: number; songs: { id: string; title: string; ratedToday: boolean }[] }> => ({ songsPerDay: 0, songs: [] });
-const rateStub = async (id: string, _r: string) => ({ id, title: "", dueDate: "2026-10-23", ease: 2.5, intervalDays: 1, lastReviewed: null, createdAt: "" });
+type SongState = { songsPerDay: number; songs: { id: string; title: string; ratedToday: boolean }[] };
+let songStateValue: SongState = { songsPerDay: 0, songs: [] };
+const songState = async (): Promise<SongState> => songStateValue;
+const rateStub = async (id: string, _r: string) => ({ id, title: "", dueDate: "2026-10-23", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" });
 const restoreStub = (_s: unknown) => {};
 
 function mk(timer?: SharedTimer) {
@@ -160,6 +162,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  songStateValue = { songsPerDay: 0, songs: [] };
   tempo = 100;
   tempoSaves = [];
   metroEnv = undefined;
@@ -371,6 +374,24 @@ describe("today view", () => {
     expect(tickCancelled).toBe(1);
     expect(wake).toContain("release");
     expect(disposedFb).toBe(1);
+  });
+});
+
+describe("songs at songsPerDay 0 (t028)", () => {
+  const songsSection = () => document.querySelector("section.songs") as HTMLElement;
+  it("shows the Songs section for an extra rated today and counts it as done", async () => {
+    songStateValue = { songsPerDay: 0, songs: [{ id: "x", title: "Extra", ratedToday: true }] };
+    mk();
+    await flush();
+    expect(songsSection().hidden).toBe(false);
+    expect(songsSection().textContent).toContain("Extra");
+    expect(songsSection().querySelector("li.song.rated")).not.toBeNull();
+  });
+  it("keeps the section hidden when no song is rated and songsPerDay is 0", async () => {
+    songStateValue = { songsPerDay: 0, songs: [{ id: "y", title: "Due", ratedToday: false }] };
+    mk();
+    await flush();
+    expect(songsSection().hidden).toBe(true);
   });
 });
 

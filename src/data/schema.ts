@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { isLocalDate } from "../dates";
 
-export const schemaVersion = 2;
+export const schemaVersion = 3;
 
 export interface Task {
   id: string;
@@ -18,6 +18,8 @@ export interface Song {
   intervalDays: number;
   dueDate: string;
   lastReviewed: string | null;
+  /** Local date this song was last rated as an extra (not in that day's selection); null otherwise. Equals lastReviewed when set. */
+  extraOn: string | null;
   createdAt: string;
 }
 export interface Settings {
@@ -111,7 +113,7 @@ export function validateTask(v: unknown): Task {
 
 export function validateSong(v: unknown): Song {
   const o = obj(v, "song");
-  exactKeys(o, ["id", "title", "ease", "intervalDays", "dueDate", "lastReviewed", "createdAt"], "song");
+  exactKeys(o, ["id", "title", "ease", "intervalDays", "dueDate", "lastReviewed", "extraOn", "createdAt"], "song");
   const ease = num(o.ease, "song.ease");
   if (ease < config.sr.easeMin || ease > config.sr.easeMax) {
     throw new ValidationError(`song.ease: must be within ${config.sr.easeMin}..${config.sr.easeMax}`);
@@ -121,6 +123,10 @@ export function validateSong(v: unknown): Song {
   if (lastReviewed !== null && dueDate < lastReviewed) {
     throw new ValidationError("song.dueDate: must be >= lastReviewed");
   }
+  const extraOn = o.extraOn === null ? null : localDate(o.extraOn, "song.extraOn");
+  if (extraOn !== null && extraOn !== lastReviewed) {
+    throw new ValidationError("song.extraOn: must be null or equal lastReviewed");
+  }
   return {
     id: str(o.id, "song.id", true),
     title: str(o.title, "song.title", true),
@@ -128,6 +134,7 @@ export function validateSong(v: unknown): Song {
     intervalDays: int(o.intervalDays, "song.intervalDays", 1),
     dueDate,
     lastReviewed,
+    extraOn,
     createdAt: timestamp(o.createdAt, "song.createdAt"),
   };
 }

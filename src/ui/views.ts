@@ -52,6 +52,10 @@ const emptyRepertoire: RepertoirePort = {
     throw new Error("No repertoire port");
   },
   restoreSong: async () => {},
+  rateSong: async () => {
+    throw new Error("No repertoire port");
+  },
+  restoreRatedSong: async () => {},
   repertoireStrength: async () => ({ well: 0, okay: 0, poorly: 0, fresh: 0 }),
 };
 

@@ -3,7 +3,9 @@ import { config } from "../config";
 import { todayLocal } from "../dates";
 import type { Settings, Song } from "../data/schema";
 import { newSong } from "../sr/scheduler";
-import { strengthCounts } from "../sr/strength";
+import { repertoireOrder } from "../sr/repertoireOrder";
+import { strengthCounts, strengthOf } from "../sr/strength";
+import { rateOnDay } from "./rating";
 import type { RepertoirePort } from "../ui/ports";
 import type { PortDeps } from "./todayPort";
 import { topUpToday } from "./topUp";
@@ -43,16 +45,18 @@ export function makeRepertoirePort(
 
   return {
     async listSongs() {
-      const { songs } = await topUpToday(store, deps);
-      return songs
-        .map((s) => ({ id: s.id, title: s.title, dueDate: s.dueDate }))
-        .sort((a, b) => {
-          if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
-          const ta = a.title.toLowerCase();
-          const tb = b.title.toLowerCase();
-          if (ta !== tb) return ta < tb ? -1 : 1;
-          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-        });
+      const { songs, day } = await topUpToday(store, deps);
+      return repertoireOrder(songs).map((s) => ({
+        id: s.id,
+        title: s.title,
+        dueDate: s.dueDate,
+        strength: strengthOf(s),
+        ratedToday: s.lastReviewed === day,
+      }));
+    },
+    rateSong: (id, rating) => rateOnDay(store, deps, id, rating),
+    async restoreRatedSong(snapshot) {
+      await store.putSong(snapshot);
     },
     async getSongsPerDay() {
       return deps.getEffectiveConfig(await store.getSettings()).songsPerDay;

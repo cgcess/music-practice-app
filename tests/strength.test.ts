@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { strengthCounts } from "../src/sr/strength";
+import { strengthCounts, strengthOf } from "../src/sr/strength";
 import { round2 } from "../src/sr/scheduler";
 
 const rev = (ease: number) => ({ ease, lastReviewed: "2026-10-01" });
@@ -38,5 +38,15 @@ describe("strengthCounts", () => {
   it("counts a mix", () => {
     const r = strengthCounts([rev(2.8), rev(2.5), rev(2.0), { ease: 2.5, lastReviewed: null }, rev(3)]);
     expect(r).toEqual({ well: 2, okay: 1, poorly: 1, fresh: 1 });
+  });
+});
+
+describe("strengthOf", () => {
+  it("names the group of one song on the same boundaries as strengthCounts", () => {
+    expect(strengthOf(rev(2.6))).toBe("well");
+    expect(strengthOf(rev(2.59))).toBe("okay");
+    expect(strengthOf(rev(2.4))).toBe("okay");
+    expect(strengthOf(rev(2.39))).toBe("poorly");
+    expect(strengthOf({ ease: 1.3, lastReviewed: null })).toBe("fresh");
   });
 });

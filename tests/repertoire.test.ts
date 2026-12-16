@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { config } from "../src/config";
-import type { BulkAddResult, RepertoirePort, SongItem, SongSnapshot, StrengthCounts } from "../src/ui/ports";
+import type { BulkAddResult, RepertoirePort, RepertoireRow, SongRating, SongSnapshot, StrengthCounts } from "../src/ui/ports";
 import { repertoireView, type RepertoireEnv } from "../src/ui/repertoire";
 import { buildRoutes, defaultDeps } from "../src/ui/views";
 
@@ -9,7 +9,9 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-let songs: SongItem[];
+let songs: RepertoireRow[];
+let rateError: Error | null = null;
+let rateSnap: SongSnapshot;
 let strengthNow: StrengthCounts;
 let perDay: number;
 let calls: string[];
@@ -20,7 +22,7 @@ let bulkRes: BulkAddResult;
 let saved: number[];
 let view: { dispose: () => void } | null = null;
 
-const snap: SongSnapshot = { id: "b", title: "Blue Bossa", dueDate: "2026-10-25", ease: 2.2, intervalDays: 9, lastReviewed: "2026-10-16", createdAt: "2026-10-01T09:00:00-04:00" };
+const snap: SongSnapshot = { id: "b", title: "Blue Bossa", dueDate: "2026-10-25", ease: 2.2, intervalDays: 9, lastReviewed: "2026-10-16", extraOn: null, createdAt: "2026-10-01T09:00:00-04:00" };
 
 const port = (): RepertoirePort => ({
   listSongs: async () => songs.map((s) => ({ ...s })),
@@ -38,6 +40,12 @@ const port = (): RepertoirePort => ({
   renameSong: async (id, t) => void calls.push(`rename:${id}:${t}`),
   deleteSong: async () => snap,
   restoreSong: async (s) => void restored.push(s),
+  rateSong: async (id: string, r: SongRating) => {
+    if (rateError) throw rateError;
+    calls.push(`rate:${id}:${r}`);
+    return rateSnap;
+  },
+  restoreRatedSong: async (s) => void restored.push(s),
 });
 const env: RepertoireEnv = { today: () => "2026-10-23", after: (fn, ms) => ((toastFn = fn), afterMs.push(ms), () => {}) };
 
@@ -60,10 +68,12 @@ const rows = () => [...document.querySelectorAll(".song")].map((r) => [r.querySe
 
 beforeEach(() => {
   songs = [
-    { id: "a", title: "Autumn Leaves", dueDate: "2026-10-20" },
-    { id: "b", title: "Blue Bossa", dueDate: "2026-10-24" },
-    { id: "c", title: "Misty", dueDate: "2026-10-27" },
+    { id: "a", title: "Autumn Leaves", dueDate: "2026-10-20", strength: "poorly", ratedToday: false },
+    { id: "b", title: "Blue Bossa", dueDate: "2026-10-24", strength: "okay", ratedToday: false },
+    { id: "c", title: "Misty", dueDate: "2026-10-27", strength: "well", ratedToday: false },
   ];
+  rateError = null;
+  rateSnap = { ...snap, id: "a" };
   perDay = 3;
   strengthNow = { well: 1, okay: 1, poorly: 1, fresh: 0 };
   calls = [];
@@ -99,7 +109,7 @@ describe("repertoire view", () => {
     await mount();
     await click(document.querySelector('button[aria-label="Add song"]'));
     (document.querySelector(".sheet input") as HTMLInputElement).value = "Satin Doll";
-    songs.push({ id: "d", title: "Satin Doll", dueDate: "2026-10-28" });
+    songs.push({ id: "d", title: "Satin Doll", dueDate: "2026-10-28", strength: "fresh", ratedToday: false });
     await submit(document.querySelector(".sheet form"));
     expect(calls).toEqual(["add:Satin Doll"]);
     expect(document.querySelector(".sheet")).toBeNull();
@@ -126,7 +136,7 @@ describe("repertoire view", () => {
     await mount();
     await click(document.querySelector(".bulk-btn"));
     (document.querySelector(".sheet textarea") as HTMLTextAreaElement).value = "One\nTwo";
-    songs = [...songs, { id: "new", title: "One", dueDate: "2026-10-24" }];
+    songs = [...songs, { id: "new", title: "One", dueDate: "2026-10-24", strength: "fresh", ratedToday: false }];
     await submit(document.querySelector(".sheet form"));
     expect(document.querySelector(".toast")!.textContent).toBe("Added 1 before an error: disk full");
     expect(document.querySelector(".sheet")).toBeNull();
@@ -148,7 +158,7 @@ describe("repertoire view", () => {
   });
   it("renames via the edit sheet", async () => {
     await mount();
-    await click(document.querySelector('[data-id="b"] button'));
+    await click(document.querySelector('[data-id="b"] .row-body'));
     const input = document.querySelector(".sheet input") as HTMLInputElement;
     expect(input.value).toBe("Blue Bossa");
     input.value = "Blue Bossa 2";
@@ -157,7 +167,7 @@ describe("repertoire view", () => {
   });
   it("delete shows Undo that restores the snapshot", async () => {
     await mount();
-    await click(document.querySelector('[data-id="b"] button'));
+    await click(document.querySelector('[data-id="b"] .row-body'));
     await click(document.querySelector(".sheet button.danger"));
     const toast = document.querySelector(".toast")!;
     expect(toast.textContent).toContain("Deleted Blue Bossa");
@@ -189,6 +199,87 @@ describe("repertoire view", () => {
     const v = r.view({});
     expect(v.el.querySelector("h1")!.textContent).toBe("Repertoire");
     v.dispose?.();
+  });
+});
+
+const ev = (type: string, x: number, y: number) => {
+  const e = new Event(type, { bubbles: true });
+  Object.assign(e, { clientX: x, clientY: y });
+  return e;
+};
+const swipe = (el: Element, dx: number) => {
+  el.dispatchEvent(ev("pointerdown", 0, 0));
+  el.dispatchEvent(ev("pointerup", dx, 0));
+};
+const li = (id: string) => document.querySelector(`li.song[data-id="${id}"]`) as HTMLElement;
+
+describe("repertoire dots and rating (t028)", () => {
+  it("each row has a dot class per group, hollow for new, and the group in its accessible name", async () => {
+    songs.push({ id: "n", title: "Newbie", dueDate: "2026-10-29", strength: "fresh", ratedToday: false });
+    await mount();
+    const dot = (id: string) => li(id).querySelector(".dot")!;
+    expect(dot("a").className).toBe("dot dot-poorly");
+    expect(dot("b").className).toBe("dot dot-ok");
+    expect(dot("c").className).toBe("dot dot-well");
+    expect(dot("n").className).toBe("dot dot-new hollow");
+    expect(document.querySelectorAll(".dot.hollow")).toHaveLength(1);
+    expect(dot("a").getAttribute("aria-hidden")).toBe("true");
+    const name = (id: string) => li(id).querySelector(".row-body")!.getAttribute("aria-label");
+    expect(name("a")).toBe("Autumn Leaves, poorly, due today");
+    expect(name("b")).toBe("Blue Bossa, ok, due tomorrow");
+    expect(name("c")).toBe("Misty, well, due in 4 days");
+    expect(name("n")).toBe("Newbie, new, due in 6 days");
+    expect(rows()[0]).toEqual(["Autumn Leaves", "today"]);
+  });
+  it("swipe left reveals the rate buttons, swipe right closes", async () => {
+    await mount();
+    expect(li("a").classList.contains("open")).toBe(false);
+    swipe(li("a"), -120);
+    expect(li("a").classList.contains("open")).toBe(true);
+    expect(["rough", "ok", "solid"].map((r) => li("a").querySelector(`button.rate-${r}`)!.getAttribute("aria-label"))).toEqual([
+      "Rate Autumn Leaves rough",
+      "Rate Autumn Leaves ok",
+      "Rate Autumn Leaves solid",
+    ]);
+    swipe(li("a"), 120);
+    expect(li("a").classList.contains("open")).toBe(false);
+  });
+  it("tapping a rate button calls the port, toasts with Undo, and Undo restores the snapshot", async () => {
+    await mount();
+    swipe(li("a"), -120);
+    await click(li("a").querySelector("button.rate-solid"));
+    expect(calls).toEqual(["rate:a:solid"]);
+    expect(li("a").classList.contains("open")).toBe(false);
+    const toast = document.querySelector(".toast")!;
+    expect(toast.textContent).toContain("Rated Autumn Leaves solid");
+    await click(toast.querySelector("button.undo"));
+    expect(restored).toEqual([rateSnap]);
+  });
+  it("a rejected rating toasts the message and keeps the list", async () => {
+    rateError = new Error("Already rated today");
+    await mount();
+    swipe(li("a"), -120);
+    await click(li("a").querySelector("button.rate-ok"));
+    expect(document.querySelector(".toast")!.textContent).toBe("Already rated today");
+    expect(rows()).toHaveLength(3);
+  });
+  it("tapping a closed row opens Edit; tapping the open row only closes it", async () => {
+    await mount();
+    swipe(li("a"), -120);
+    await click(li("a").querySelector(".row-body"));
+    expect(li("a").classList.contains("open")).toBe(false);
+    expect(document.querySelector(".sheet")).toBeNull();
+    await click(li("a").querySelector(".row-body"));
+    expect(document.querySelector(".sheet")).not.toBeNull();
+  });
+  it("a row rated today has no rate buttons and cannot be revealed", async () => {
+    songs[0] = { ...songs[0]!, ratedToday: true };
+    await mount();
+    expect(li("a").querySelector(".song-actions")).toBeNull();
+    expect(li("a").querySelector("button.rate")).toBeNull();
+    swipe(li("a"), -120);
+    expect(li("a").classList.contains("open")).toBe(false);
+    expect(li("b").querySelectorAll("button.rate")).toHaveLength(3);
   });
 });
 
@@ -228,7 +319,7 @@ describe("repertoire strength bar", () => {
   });
   it("updates after edit", async () => {
     await mount();
-    await click(document.querySelector('[data-id="b"] button'));
+    await click(document.querySelector('[data-id="b"] .row-body'));
     (document.querySelector(".sheet input") as HTMLInputElement).value = "Blue Bossa 2";
     strengthNow = { well: 2, okay: 0, poorly: 1, fresh: 0 };
     await submit(document.querySelector(".sheet form"));
@@ -236,7 +327,7 @@ describe("repertoire strength bar", () => {
   });
   it("updates after delete and after restore (Undo)", async () => {
     await mount();
-    await click(document.querySelector('[data-id="b"] button'));
+    await click(document.querySelector('[data-id="b"] .row-body'));
     strengthNow = { well: 1, okay: 0, poorly: 1, fresh: 0 };
     await click(document.querySelector(".sheet button.danger"));
     expect(label()).toBe("Repertoire: 1 well, 1 poorly");

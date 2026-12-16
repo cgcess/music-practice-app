@@ -2,7 +2,8 @@ import type { Store } from "../data/store";
 import type { Config } from "../config";
 import { todayLocal } from "../dates";
 import type { Settings, Task } from "../data/schema";
-import { dailySelection, rateSong } from "../sr/scheduler";
+import { dailySelection } from "../sr/scheduler";
+import { rateOnDay } from "./rating";
 import { strengthCounts } from "../sr/strength";
 import { topUpToday } from "./topUp";
 import type { TodayPort } from "../ui/ports";
@@ -85,14 +86,7 @@ export function makeTodayPort(
         songs: dailySelection(songs, day, songsPerDay).map((s) => ({ id: s.id, title: s.title, ratedToday: s.lastReviewed === day })),
       };
     },
-    async rateTodaySong(id, rating) {
-      const day = today();
-      const old = await store.getSong(id);
-      if (!old) throw new Error("Song not found");
-      if (old.lastReviewed === day) throw new Error("Already rated today");
-      await store.putSong(rateSong(old, rating, day));
-      return old;
-    },
+    rateTodaySong: (id, rating) => rateOnDay(store, deps, id, rating),
     async restoreTodaySong(snapshot) {
       await store.putSong(snapshot);
     },

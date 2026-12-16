@@ -4,8 +4,8 @@ import { migrations } from "../src/data/migrations";
 import { schemaVersion } from "../src/data/schema";
 
 describe("migrate", () => {
-  it("real list has one entry and matches schemaVersion", () => {
-    expect(migrations).toHaveLength(1);
+  it("real list has two entries and matches schemaVersion", () => {
+    expect(migrations).toHaveLength(2);
     expect(migrations.length + 1).toBe(schemaVersion);
   });
   it("v1 -> v2 adds metronomeBpm 100 to settings and keeps the rest", () => {
@@ -18,9 +18,19 @@ describe("migrate", () => {
     const d = { tasks: [], songs: [], settings: null };
     expect(migrate(d, 1)).toEqual(d);
   });
-  it("v2 data is a no-op", () => {
+  it("v2 -> v3 adds extraOn null to every song and keeps the rest", () => {
+    const songs = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
+    const d = { tasks: [], songs, settings: null };
+    expect(migrate(d, 2)).toEqual({ tasks: [], songs: songs.map((s) => ({ ...s, extraOn: null })), settings: null });
+    expect(songs[0]).not.toHaveProperty("extraOn");
+  });
+  it("v2 -> v3 keeps an existing extraOn", () => {
+    const d = { songs: [{ id: "a", extraOn: "2026-12-16" }] };
+    expect(migrate(d, 2)).toEqual(d);
+  });
+  it("v3 data is a no-op", () => {
     const d = { tasks: [] };
-    expect(migrate(d, 2)).toBe(d);
+    expect(migrate(d, 3)).toBe(d);
   });
   it("applies injected migrations in order v1 -> v3", () => {
     const fakes = [
@@ -31,7 +41,7 @@ describe("migrate", () => {
     expect(migrate({ a: 5 }, 2, fakes)).toEqual({ a: 5, b: 6 });
   });
   it("rejects newer or invalid versions", () => {
-    expect(() => migrate({}, 3)).toThrow(/newer/);
+    expect(() => migrate({}, 4)).toThrow(/newer/);
     expect(() => migrate({}, 0)).toThrow(/invalid/);
   });
 });

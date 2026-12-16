@@ -12,7 +12,7 @@ import { icon } from "./icons";
 import type { SongRating, SongSnapshot, TaskItem, TimerPrefs, TodayPort, TodaySong } from "./ports";
 import { createStrengthBar } from "./strengthBar";
 import { attachSwipe } from "./swipe";
-import { attachSwipeReveal } from "./swipeReveal";
+import { createRateReveal } from "./rateReveal";
 import { createTaskForm } from "./taskForm";
 
 export interface TodayEnv {
@@ -77,8 +77,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
   let songsPerDay = 0;
   /** Rating labels live in memory only; after a reload a rated row reads "Rated". */
   const songRatings = new Map<string, SongRating>();
-  let openSong: string | null = null;
-  let songRowDetach: (() => void)[] = [];
+  const reveal = createRateReveal(() => renderSongs());
   let tasksLoaded = false;
   let songsLoaded = false;
   let lastDone: number | null = null;
@@ -410,19 +409,13 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     lastDone = sum.done;
   };
 
-  const setOpenSong = (id: string | null) => {
-    if (openSong === id) return;
-    openSong = id;
-    renderSongs();
-  };
-
   const makeSongRow = (s: TodaySong): HTMLElement => {
     const interactive = !s.ratedToday;
-    const open = interactive && openSong === s.id;
+    const open = interactive && reveal.openId() === s.id;
     const label = songRatings.get(s.id) ?? "Rated";
     const popped = popSongs.has(s.id);
     const cls = "song" + (s.ratedToday ? " rated" : "") + (popped ? " settle" : "") + (open ? " open" : "");
-    const toggle = () => setOpenSong(openSong === s.id ? null : s.id);
+    const toggle = () => reveal.set(reveal.openId() === s.id ? null : s.id);
     const bodyAttrs = interactive
       ? {
           class: "row-body",
@@ -444,40 +437,17 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
         : { class: "row-body" };
     const body = h("div", bodyAttrs, h("span", { class: "name" }, s.title), s.ratedToday ? h("span", { class: "status" + (popped ? " pop" : "") }, label) : null);
     if (!interactive) return h("li", { class: cls, "data-song": s.id }, body);
-    const actions = h(
-      "div",
-      { class: "song-actions" },
-      config.sr.ratingScale.map((r) =>
-        h("button", { type: "button", class: `rate rate-${r}`, "aria-label": `Rate ${s.title} ${r}`, onClick: () => void rateSongRow(s.id, r) }, r),
-      ),
-    );
+    const actions = reveal.actions(s.id, s.title, (r) => void rateSongRow(s.id, r));
     const li = h("li", { class: cls, "data-song": s.id }, actions, body);
-    songRowDetach.push(
-      attachSwipeReveal(li, {
-        onMove: (dx) => {
-          if (openSong === s.id) return;
-          li.classList.add("dragging");
-          li.style.setProperty("--drag", `${Math.min(0, dx)}px`);
-        },
-        onEnd: () => {
-          li.classList.remove("dragging");
-          li.style.removeProperty("--drag");
-        },
-        onOpen: () => setOpenSong(s.id),
-        onClose: () => {
-          if (openSong === s.id) setOpenSong(null);
-        },
-      }),
-    );
+    reveal.bind(li, s.id);
     return li;
   };
 
   const renderSongs = () => {
     if (disposed) return;
     const focusId = (document.activeElement as HTMLElement | null)?.dataset?.songBody;
-    for (const d of songRowDetach) d();
-    songRowDetach = [];
-    songSection.hidden = songsPerDay <= 0;
+    reveal.unbind();
+    songSection.hidden = songsPerDay <= 0 && !songs.some((x) => x.ratedToday);
     songEmpty.hidden = songs.length > 0;
     songDone.hidden = !(songs.length > 0 && songs.every((x) => x.ratedToday));
     songList.hidden = songs.length === 0;
@@ -514,7 +484,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     try {
       snap = await env.port.rateTodaySong(id, rating);
     } catch (e) {
-      openSong = null;
+      reveal.clear();
       showToast(e instanceof Error ? e.message : "Could not save rating");
       await loadSongs();
       return;
@@ -522,7 +492,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     songRatings.set(id, rating);
     refreshStrength(true);
     s.ratedToday = true;
-    openSong = null;
+    reveal.clear();
     if (!reduceMotion()) popSongs.add(id);
     pulse();
     // One toast: this replaces a pending task toast (and its Undo button).
@@ -547,15 +517,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     if (s) s.ratedToday = false;
     renderSongs();
   };
-
-  // A tap outside the open row closes it; taps on other interactive song rows are left to that row.
-  const onDocPointerDown = (e: Event) => {
-    if (openSong === null) return;
-    const li = (e.target as Element | null)?.closest?.("li.song");
-    if (li && !li.classList.contains("rated")) return;
-    setOpenSong(null);
-  };
-  document.addEventListener("pointerdown", onDocPointerDown);
 
   let resumed = false;
   const load = async () => {
@@ -588,7 +549,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     }
     resumed = true;
   }
-  detach.push(() => document.removeEventListener("pointerdown", onDocPointerDown));
+  detach.push(() => reveal.dispose());
   void load();
   void loadSongs();
 
@@ -602,7 +563,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       cancelToast?.();
       for (const d of detach) d();
       for (const d of rowDetach) d();
-      for (const d of songRowDetach) d();
       env.feedback.releaseWakeLock();
       env.feedback.dispose();
     },

@@ -1,4 +1,5 @@
 import { migrate } from "./migrate";
+import { addExtraOn } from "./migrations/v2-to-v3";
 import {
   schemaVersion,
   validateSettings,
@@ -13,6 +14,8 @@ import {
 
 export const DEFAULT_DB = "music-practice";
 const SETTINGS_KEY = "settings";
+/** IndexedDB version; independent of schemaVersion. 1 = shipped stores, 2 = songs gain extraOn. */
+const IDB_VERSION = 2;
 
 export interface BackupData {
   tasks: Task[];
@@ -50,22 +53,59 @@ export class Store {
   constructor(private readonly name: string = DEFAULT_DB) {}
 
   private db(): Promise<IDBDatabase> {
-    this.dbp ??= new Promise((res, rej) => {
-      const r = indexedDB.open(this.name, 1);
-      r.onupgradeneeded = () => {
-        r.result.createObjectStore("tasks", { keyPath: "id" });
-        r.result.createObjectStore("songs", { keyPath: "id" });
-        r.result.createObjectStore("settings");
+    if (this.dbp) return this.dbp;
+    const p = new Promise<IDBDatabase>((res, rej) => {
+      const r = indexedDB.open(this.name, IDB_VERSION);
+      let gaveUp = false;
+      r.onupgradeneeded = (ev) => {
+        const db = r.result;
+        if (ev.oldVersion < 1) {
+          db.createObjectStore("tasks", { keyPath: "id" });
+          db.createObjectStore("songs", { keyPath: "id" });
+          db.createObjectStore("settings");
+        } else if (ev.oldVersion === 1) {
+          // Songs on the device are v2-shaped: add extraOn: null inside the versionchange transaction.
+          const cur = r.transaction!.objectStore("songs").openCursor();
+          cur.onsuccess = () => {
+            const c = cur.result;
+            if (!c) return;
+            c.update(addExtraOn(c.value as object));
+            c.continue();
+          };
+        }
       };
-      r.onsuccess = () => res(r.result);
+      r.onsuccess = () => {
+        const db = r.result;
+        // The open was rejected as blocked; do not leave an orphan connection behind.
+        if (gaveUp) {
+          db.close();
+          return;
+        }
+        // Yield to a newer copy of the app upgrading the database; the next call reopens.
+        db.onversionchange = () => {
+          db.close();
+          this.dbp = null;
+        };
+        res(db);
+      };
+      r.onblocked = () => {
+        gaveUp = true;
+        rej(new Error("Close other open copies of the app, then reload"));
+      };
       r.onerror = () => rej(r.error);
     });
-    return this.dbp;
+    this.dbp = p;
+    // A failed open must not be cached, so a later call can retry.
+    p.catch(() => {
+      if (this.dbp === p) this.dbp = null;
+    });
+    return p;
   }
 
   async close(): Promise<void> {
-    if (this.dbp) (await this.dbp).close();
+    const p = this.dbp;
     this.dbp = null;
+    if (p) (await p.catch(() => null))?.close();
   }
 
   private async put(store: "tasks" | "songs", rec: Task | Song): Promise<void> {

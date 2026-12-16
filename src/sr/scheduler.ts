@@ -37,6 +37,7 @@ export function newSong(
     intervalDays: sr.initialIntervalDays,
     dueDate: addDays(today, offset),
     lastReviewed: null,
+    extraOn: null,
     createdAt: init.createdAt,
   };
 }
@@ -95,26 +96,29 @@ const byIdHash = (a: Song, b: Song) => {
 };
 const ratedToday = (songs: readonly Song[], today: string) => songs.filter((s) => s.lastReviewed === today).sort(byIdHash);
 const dueUnrated = (songs: readonly Song[], today: string) => pickOrder(songs, today).filter((s) => s.lastReviewed !== today);
+/** Songs rated today that were in that day's selection (not extras). Only these use up a pick's room. */
+const picksRated = (rated: readonly Song[], today: string) => rated.filter((s) => s.extraOn !== today).length;
 
 /**
- * Songs rated today (always all of them, even above songsPerDay), plus the first
- * max(0, songsPerDay - ratedToday) of the pick order. Unrated songs never exceed the remaining room.
+ * Songs rated today (always all of them, even above songsPerDay, extras included), plus the first
+ * max(0, songsPerDay - picksRated) of the pick order. Extras (rated while not in the selection) never use up
+ * room, so every due pick stays. songsPerDay <= 0 gives no room, but rated songs are still listed.
  */
 export function dailySelection(songs: readonly Song[], today: string, songsPerDay: number): Song[] {
-  if (songsPerDay <= 0) return [];
   const rated = ratedToday(songs, today);
-  const room = Math.max(0, songsPerDay - rated.length);
+  const room = Math.max(0, songsPerDay - picksRated(rated, today));
   return [...rated, ...dueUnrated(songs, today).slice(0, room)];
 }
 
 /**
  * Songs to pull ahead (set dueDate to today) so the selection reaches songsPerDay: the soonest-due future songs
- * when ratedToday + due is short. Songs created today are skipped unless nothing is rated or due, so a song
- * added after the day's selection is non-empty waits for a later day.
+ * when picksRated + due is short (extras never count). Songs created today are skipped unless nothing is a pick
+ * rated or due, so a song added after the day's selection is non-empty waits for a later day. A day with only
+ * extras rated and nothing due counts as empty, so a song created today can be pulled forward then.
  */
 export function planTopUp(songs: readonly Song[], today: string, songsPerDay: number): Song[] {
   if (songsPerDay <= 0) return [];
-  const have = ratedToday(songs, today).length + dueUnrated(songs, today).length;
+  const have = picksRated(ratedToday(songs, today), today) + dueUnrated(songs, today).length;
   const need = songsPerDay - have;
   if (need <= 0) return [];
   return songs

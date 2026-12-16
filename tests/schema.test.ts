@@ -46,6 +46,17 @@ describe("song", () => {
   it("rejects dueDate before lastReviewed", () => {
     expect(() => validateSong(song({ dueDate: "2026-10-21", lastReviewed: "2026-10-22" }))).toThrow(/lastReviewed/);
   });
+  it("accepts extraOn equal to lastReviewed", () => {
+    validateSong(song({ extraOn: "2026-10-22" }));
+  });
+  it("rejects missing, non-date and mismatched extraOn", () => {
+    const { extraOn: _x, ...noExtra } = song();
+    expect(() => validateSong(noExtra)).toThrow(/missing field "extraOn"/);
+    expect(() => validateSong(song({ extraOn: "nope" }))).toThrow(/extraOn/);
+    expect(() => validateSong({ ...song(), extraOn: undefined })).toThrow(/extraOn/);
+    expect(() => validateSong(song({ extraOn: "2026-10-21" }))).toThrow(/extraOn/);
+    expect(() => validateSong(song({ lastReviewed: null, extraOn: "2026-10-22" }))).toThrow(/extraOn/);
+  });
   it("rejects unknown field", () => expect(() => validateSong({ ...song(), x: 1 })).toThrow(/unknown field/));
 });
 
@@ -56,7 +67,7 @@ describe("settings and records", () => {
     expect(() => validateSettings({ ...settings(), timerSound: "yes" })).toThrow(ValidationError);
     expect(() => validateSettings({ ...settings(), extra: true })).toThrow(/unknown field/);
   });
-  it("has schemaVersion 2", () => expect(schemaVersion).toBe(2));
+  it("has schemaVersion 3", () => expect(schemaVersion).toBe(3));
   it("rejects bad metronomeBpm", () => {
     const { metronomeBpm: _drop, ...missing } = settings();
     expect(() => validateSettings(missing)).toThrow(/missing field "metronomeBpm"/);

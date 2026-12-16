@@ -38,3 +38,113 @@ describe("store", () => {
     expect(await s.listSongs()).toEqual([]);
   });
 });
+
+describe("store IndexedDB upgrade", () => {
+  const v2Song = {
+    id: "old-1", title: "Old", ease: 2.5, intervalDays: 3, dueDate: "2026-10-25",
+    lastReviewed: "2026-10-22", createdAt: "2026-10-01T09:00:00-04:00",
+  };
+  const openRaw = (name: string, onVersionChange?: (db: IDBDatabase) => void) =>
+    new Promise<IDBDatabase>((res, rej) => {
+      const r = indexedDB.open(name, 1);
+      r.onupgradeneeded = () => {
+        r.result.createObjectStore("tasks", { keyPath: "id" });
+        r.result.createObjectStore("songs", { keyPath: "id" });
+        r.result.createObjectStore("settings");
+      };
+      r.onsuccess = () => {
+        const db = r.result;
+        if (onVersionChange) db.onversionchange = () => onVersionChange(db);
+        res(db);
+      };
+      r.onerror = () => rej(r.error);
+    });
+  const putRaw = (db: IDBDatabase, store: string, v: unknown) =>
+    new Promise<void>((res, rej) => {
+      const tx = db.transaction(store, "readwrite");
+      tx.objectStore(store).put(v);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  const name = () => `test-upgrade-${n++}`;
+
+  it("upgrades a v1 database in place: songs gain extraOn null, everything else untouched", async () => {
+    const nm = name();
+    const raw = await openRaw(nm);
+    await putRaw(raw, "songs", v2Song);
+    await putRaw(raw, "songs", { ...v2Song, id: "old-2", lastReviewed: null, extraOn: null });
+    await putRaw(raw, "tasks", task());
+    raw.close();
+    const st = new Store(nm);
+    expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    expect((await st.listSongs()).map((x) => x.id).sort()).toEqual(["old-1", "old-2"]);
+    expect(await st.listTasks()).toEqual([task()]);
+    await st.close();
+    const again = new Store(nm);
+    expect(await again.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    await again.close();
+  });
+  it("keeps an existing extraOn and works on a fresh database", async () => {
+    const nm = name();
+    const raw = await openRaw(nm);
+    await putRaw(raw, "songs", { ...v2Song, extraOn: "2026-10-22" });
+    raw.close();
+    const st = new Store(nm);
+    expect((await st.getSong("old-1"))?.extraOn).toBe("2026-10-22");
+    await st.close();
+    const fresh = new Store(name());
+    await fresh.putSong(song({ extraOn: "2026-10-22" }));
+    expect((await fresh.getSong("s-1"))?.extraOn).toBe("2026-10-22");
+    await fresh.close();
+  });
+  it("lets the upgrade finish when the old connection closes on versionchange", async () => {
+    const nm = name();
+    const raw = await openRaw(nm, (db) => db.close());
+    await putRaw(raw, "songs", v2Song);
+    const st = new Store(nm);
+    expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    await st.close();
+  });
+  it("rejects instead of hanging when an old connection ignores versionchange, and can retry", async () => {
+    const nm = name();
+    const raw = await openRaw(nm, () => {});
+    await putRaw(raw, "songs", v2Song);
+    const st = new Store(nm);
+    await expect(st.listSongs()).rejects.toThrow("Close other open copies of the app, then reload");
+    raw.close();
+    expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    await st.close();
+  });
+  it("leaves no orphan connection when a blocked open later succeeds", async () => {
+    const nm = name();
+    const raw = await openRaw(nm, () => {});
+    await putRaw(raw, "songs", v2Song);
+    const st = new Store(nm);
+    await expect(st.listSongs()).rejects.toThrow("Close other open copies of the app, then reload");
+    raw.close();
+    await new Promise((r) => setTimeout(r, 20));
+    // An orphan connection would block a delete (it has no versionchange handler).
+    const blocked = await new Promise<boolean>((res, rej) => {
+      let b = false;
+      const r = indexedDB.deleteDatabase(nm);
+      r.onblocked = () => (b = true);
+      r.onsuccess = () => res(b);
+      r.onerror = () => rej(r.error);
+    });
+    expect(blocked).toBe(false);
+  });
+  it("yields to a versionchange (database deleted) and reopens on the next call", async () => {
+    const nm = name();
+    const st = new Store(nm);
+    await st.putSong(song());
+    await new Promise<void>((res, rej) => {
+      const r = indexedDB.deleteDatabase(nm);
+      r.onsuccess = () => res();
+      r.onerror = () => rej(r.error);
+    });
+    expect(await st.listSongs()).toEqual([]);
+    await st.putSong(song());
+    expect((await st.listSongs()).length).toBe(1);
+    await st.close();
+  });
+});

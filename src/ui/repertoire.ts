@@ -3,7 +3,8 @@ import { todayLocal } from "../dates";
 import { dueText } from "../sr/dueText";
 import { h } from "./h";
 import { icon } from "./icons";
-import type { RepertoirePort, SongItem, SongSnapshot } from "./ports";
+import type { RepertoirePort, RepertoireRow, SongItem, SongRating, SongSnapshot, StrengthKey } from "./ports";
+import { createRateReveal } from "./rateReveal";
 import { openSheet, type Sheet } from "./sheet";
 import { createStrengthBar } from "./strengthBar";
 
@@ -22,18 +23,22 @@ export const defaultRepertoireEnv: RepertoireEnv = {
   },
 };
 
+/** Strength group as shown to the user (accessible name) and as the dot's class suffix. */
+const STRENGTH_WORD: Record<StrengthKey, string> = { poorly: "poorly", okay: "ok", well: "well", fresh: "new" };
+
 const msg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export function repertoireView(
   port: RepertoirePort,
   env: RepertoireEnv = defaultRepertoireEnv,
 ): { el: HTMLElement; dispose: () => void } {
-  let songs: SongItem[] = [];
+  let songs: RepertoireRow[] = [];
   let perDay = config.songsPerDay;
   let sheet: Sheet | null = null;
   let cancelToast: (() => void) | null = null;
   let disposed = false;
   let deleting = false;
+  const reveal = createRateReveal(() => render());
 
   const list = h("ul", { class: "song-list inset-list" });
   const empty = h("div", { class: "empty-card" }, "No songs yet. Tap + to add one, or use Bulk add.");
@@ -85,27 +90,72 @@ export function repertoireView(
     empty.hidden = songs.length > 0;
     list.hidden = songs.length === 0;
     const today = env.today();
-    list.replaceChildren(
-      ...songs.map((s) =>
-        h(
-          "li",
-          { class: "song", "data-id": s.id },
-          h(
-            "button",
-            { type: "button", class: "row-body", "aria-label": `Edit ${s.title}`, onClick: () => openEdit(s) },
-            h("span", { class: "name" }, s.title),
-            h("span", { class: "due" }, dueText(s.dueDate, today)),
-            h("span", { class: "chev" }, icon("chevron")),
-          ),
-        ),
-      ),
+    reveal.unbind();
+    list.replaceChildren(...songs.map((s) => makeRow(s, today)));
+  };
+  const makeRow = (s: RepertoireRow, today: string): HTMLElement => {
+    const interactive = !s.ratedToday;
+    const open = interactive && reveal.openId() === s.id;
+    const word = STRENGTH_WORD[s.strength];
+    const due = dueText(s.dueDate, today);
+    const dot = h("span", { class: `dot dot-${word}${s.strength === "fresh" ? " hollow" : ""}`, "aria-hidden": "true" });
+    const body = h(
+      "button",
+      {
+        type: "button",
+        class: "row-body",
+        "aria-label": `${s.title}, ${word}, due ${due}`,
+        onClick: () => {
+          const was = reveal.openId();
+          if (was !== null) reveal.set(null);
+          if (was !== s.id) openEdit(s);
+        },
+      },
+      dot,
+      h("span", { class: "name" }, s.title),
+      h("span", { class: "due" }, due),
+      h("span", { class: "chev" }, icon("chevron")),
     );
+    const cls = "song" + (s.ratedToday ? " rated" : "") + (open ? " open" : "");
+    if (!interactive) return h("li", { class: cls, "data-id": s.id }, body);
+    const li = h("li", { class: cls, "data-id": s.id }, reveal.actions(s.id, s.title, (r) => void rate(s, r)), body);
+    reveal.bind(li, s.id);
+    return li;
   };
   const refreshStrength = (animate: boolean) => void strength.refresh(() => port.repertoireStrength(), animate);
   const reload = async () => {
     refreshStrength(true);
     songs = await port.listSongs();
     if (!disposed) render();
+  };
+
+  const rate = async (s: RepertoireRow, rating: SongRating) => {
+    const hadRateFocus = !!(document.activeElement as HTMLElement | null)?.closest?.(".rate");
+    let snap: SongSnapshot;
+    try {
+      snap = await port.rateSong(s.id, rating);
+    } catch (e) {
+      reveal.clear();
+      showToast(msg(e, "Could not save rating"));
+      songs = await port.listSongs().catch(() => songs);
+      if (!disposed) render();
+      return;
+    }
+    reveal.clear();
+    showToast(`Rated ${s.title} ${rating}`, () => void undoRate(snap));
+    await reload();
+    // The focused rate button was just replaced; keep keyboard users in place by moving to Undo.
+    if (hadRateFocus) el.querySelector<HTMLElement>(".toast .undo")?.focus();
+  };
+  const undoRate = async (snap: SongSnapshot) => {
+    hideToast();
+    try {
+      await port.restoreRatedSong(snap);
+    } catch (e) {
+      showToast(msg(e, "Could not restore"));
+      return;
+    }
+    await reload();
   };
 
   const step = async (d: number) => {
@@ -269,6 +319,7 @@ export function repertoireView(
     el,
     dispose() {
       disposed = true;
+      reveal.dispose();
       sheet?.close();
       cancelToast?.();
     },

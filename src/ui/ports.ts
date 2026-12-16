@@ -1,7 +1,7 @@
 /** The only way views reach persisted data. Implemented outside src/ui (see src/app/todayPort.ts). */
-import type { StrengthCounts } from "../sr/strength";
+import type { StrengthCounts, StrengthKey } from "../sr/strength";
 
-export type { StrengthCounts };
+export type { StrengthCounts, StrengthKey };
 
 export interface TaskItem {
   id: string;
@@ -65,7 +65,14 @@ export interface SongSnapshot extends SongItem {
   ease: number;
   intervalDays: number;
   lastReviewed: string | null;
+  /** Always present on records the app returns; optional so older stubs still type-check. Undo restores it as given. */
+  extraOn?: string | null;
   createdAt: string;
+}
+/** One Repertoire row: the song plus its strength group and whether it was already rated today. */
+export interface RepertoireRow extends SongItem {
+  strength: StrengthKey;
+  ratedToday: boolean;
 }
 export interface BulkAddResult {
   added: number;
@@ -74,8 +81,11 @@ export interface BulkAddResult {
   error?: string;
 }
 export interface RepertoirePort {
-  /** Songs ordered by dueDate, then title (case-insensitive), then id. */
-  listSongs(): Promise<SongItem[]>;
+  /** Weakest ease first, never-rated last; ties by due date, then title (case-insensitive), then id. */
+  listSongs(): Promise<RepertoireRow[]>;
+  /** Rates any song (an extra on Today when not already in today's selection); rejects "Already rated today". Returns the previous record for Undo. */
+  rateSong(id: string, rating: SongRating): Promise<SongSnapshot>;
+  restoreRatedSong(snapshot: SongSnapshot): Promise<void>;
   getSongsPerDay(): Promise<number>;
   /** Rounds and clamps to 0..max; rejects with RangeError for non-finite input. */
   setSongsPerDay(n: number): Promise<void>;

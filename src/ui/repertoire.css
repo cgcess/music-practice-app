@@ -14,3 +14,8 @@
 .song .chev svg { width: 14px; height: 14px; }
 .sheet textarea { width: 100%; min-height: 160px; margin-top: var(--space-1); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--label); font: inherit; font-size: 16px; resize: vertical; }
 .repertoire .strength { --sb-ink: var(--label); --sb-text: var(--head-ink-2); }
+.song .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }
+.song .dot-poorly { background: var(--warning); }
+.song .dot-ok { background: var(--accent); }
+.song .dot-well { background: var(--success); }
+.song .dot.hollow { background: transparent; border: 1.5px solid var(--label-2); }
