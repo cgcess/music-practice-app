@@ -142,7 +142,11 @@ describe("early ratings (t024)", () => {
     song({ id: "e1", ease: 2.5, intervalDays: 14, lastReviewed: addDays(TODAY, -3), dueDate: addDays(TODAY, 11), ...o });
 
   it("early ok grows from days since, not the interval", () => {
-    expect(rateSong(early(), "ok", TODAY).intervalDays).toBe(Math.round(Math.round(3 * 2.5) * F("e1")) || 1);
+    // Early credit is the 3 days since the last review, not the 14-day interval.
+    const r = rateSong(early(), "ok", TODAY).intervalDays;
+    expect(r).toBe(Math.round(Math.round(3 * 2.5) * F("e1")));
+    expect(r).toBeGreaterThanOrEqual(1);
+    expect(r).toBeLessThan(Math.round(14 * 2.5)); // old full credit
   });
   it("early solid on a top-up-shaped song (dueDate = today) is about 3 x ease x 1.3, not 51", () => {
     const s = early({ ease: 2.8, dueDate: TODAY });

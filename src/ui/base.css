@@ -309,7 +309,7 @@ footer {
 /* Settings: backup rows */
 .settings-list { margin-top: var(--space-3); }
 .settings-row { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
-.settings-row p { margin: 0; color: var(--text-secondary, inherit); font-size: var(--fs-small); }
+.settings-row p { margin: 0; color: var(--label-2); font-size: var(--fs-small); }
 .settings-btn {
   display: flex;
   align-items: center;
