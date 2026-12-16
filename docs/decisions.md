@@ -150,3 +150,13 @@ Tab bar: approximated as `--bar-bg` over `--bg`; the real bar is blurred and var
 Footer: `--label-3` (about 1.9:1) -> `--label-2`, checked on `--bg`. `--label-3` stays decorative.
 Rated songs (user decision): the 50% fade `.song.rated .row-body { opacity: 0.5 }` is removed. Name and status are plain `--label-2` on `--bg-elevated` (5.15 light, 7.63 dark). The test reads `today.css`, asserts no `opacity` in any `.song.rated` rule and that `.song.rated .name` and `.song .status` are `var(--label-2)`. Without the fade, the grey name is the only "done" cue.
 Open - user to check on device: rated rows read as done, and the stronger secondary grey still looks secondary.
+
+## 2026-12-16 t027-app-icon: note-and-check app icon
+No schema, data, fixture or migration change.
+Source: `assets/icon.svg` (one drawing, viewBox 512, `id="bg"` full-bleed plus `id="art"`). `npm run icons` (`scripts/gen-icons.mjs`) renders the four PNGs in `public/`; manifest, `index.html` and `vite.config.ts` untouched.
+Rasteriser: `@resvg/resvg-js` 2.6.2 (devDependency, prebuilt binary), built and run on linux-arm64, Node v20.20.2. Nothing else in the container renders SVG.
+Colours: background = app accent `#5856d6` (`src/ui/base.css`); artwork = `THEME_COLOR_LIGHT` `#f2f2f7`; check tick in accent on a light badge (contrast 5.06). `THEME_COLOR_DARK` `#000000` is deliberately unused: black on the accent is poor and one icon serves both modes.
+One drawing serves all sizes, with the art inside the maskable safe circle (r 204.8). The script renders the art alone and throws if any visible pixel is outside it, and asserts every alpha byte is 255, then writes opaque RGB PNGs (apple-touch has no transparency). All checks run before any file is written.
+`install_requirements.sh` now skips `npm ci` when `node_modules/@resvg/resvg-js` exists and `node_modules/.lock-stamp` matches the sha256 of `package-lock.json` (npm ci wipes node_modules, so the old unconditional call broke the skip rule).
+Mockup: `html_tests/t027-icon.html` (gitignored).
+User sign-off on html_tests/t027-icon.html: approved 2026-12-16.

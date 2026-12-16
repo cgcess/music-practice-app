@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- Colours: background = app accent #5856d6 (src/ui/base.css); artwork = THEME_COLOR_LIGHT #f2f2f7 (pwa-manifest.ts); tick = accent. -->
+<!-- id="bg" is full-bleed; id="art" stays inside the maskable safe circle (r 204.8 about 256,256). scripts/gen-icons.mjs checks this. -->
+<rect id="bg" width="512" height="512" fill="#5856d6"/>
+<g id="art" fill="#f2f2f7">
+  <ellipse cx="190" cy="340" rx="66" ry="48" transform="rotate(-22 190 340)"/>
+  <rect x="226" y="118" width="30" height="226"/>
+  <path d="M226 118 C300 140 352 190 340 268 C318 222 280 200 226 192 Z"/>
+  <circle cx="340" cy="350" r="66"/>
+  <polyline points="310,350 332,374 372,326" fill="none" stroke="#5856d6" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>
