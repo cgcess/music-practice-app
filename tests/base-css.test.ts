@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { config } from "../src/config";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync("src/ui/base.css", "utf8");
@@ -11,48 +12,55 @@ describe("base.css", () => {
   it("task palette tokens are gone", () => {
     expect(css).not.toMatch(new RegExp("--task" + "-"));
   });
-  it("t017 tokens are defined in both themes", () => {
-    const names = [
-      "--success-text", "--warning-text", "--success-fill", "--on-success", "--accent-text",
-      "--toast-bg", "--toast-ink", "--toast-undo",
-      "--rest-1", "--rest-2", "--full-1", "--full-2", "--bloom-1", "--bloom-2", "--bloom-3",
-      "--bloom-ink-2", "--head-ink-2", "--head-accent", "--head-tint", "--glow",
-    ];
+  it("Airy colour tokens are defined in both themes", () => {
+    const names = ["--bg", "--label", "--label-2", "--separator", "--bar-bg", "--fill", "--accent", "--done", "--over", "--danger", "--fresh", "--sheet-bg", "--scrim"];
     for (const block of [light, dark]) for (const n of names) expect(val(block, n), n).toBeTruthy();
-    for (const n of ["--font-rounded", "--spring", "--bloom-ink", "--bloom-tint"]) expect(val(light, n), n).toBeTruthy();
-    expect(val(light, "--font-rounded")).toMatch(/^ui-rounded/);
+    expect(val(light, "--bg")).toBe("#fdfdfc");
+    expect(val(light, "--label")).toBe("#1c2030");
   });
-  it("row state tokens are defined in both themes", () => {
-    for (const block of [light, dark]) {
-      for (const n of ["--row-running", "--row-overtime"]) expect(val(block, n)).toBeTruthy();
+  it("t017 and iOS-look tokens are gone", () => {
+    for (const n of ["--rest-", "--full-", "--bloom", "--head-", "--glow", "--font-rounded", "--spring", "--bg-elevated", "--row-running", "--row-overtime", "--accent-tint", "--success", "--warning", "--on-accent", "--toast-bg", "--label-3"]) {
+      expect(css, n).not.toContain(n);
     }
+    expect(css).not.toMatch(/\.empty-card|\.inset-list|\.wash/);
   });
-  it("running row rules use the tokens and no literal colours", () => {
-    const today = readFileSync("src/ui/today.css", "utf8");
-    const running = /\.task\.running \.row-body\s*\{[^}]*\}/.exec(today)![0];
-    const over = /\.task\.running\.overtime \.row-body\s*\{[^}]*\}/.exec(today)![0];
-    const text = /\.task\.running \.time, \.task\.running \.name\s*\{[^}]*\}/.exec(today)![0];
-    expect(running).toContain("var(--row-running)");
-    expect(over).toContain("var(--row-overtime)");
-    expect(text).toContain("var(--label)");
-    for (const r of [running, over, text]) expect(r).not.toMatch(/#|rgb\(/);
+  it("titles use the bundled serif, which starts with Newsreader", () => {
+    expect(val(light, "--font-serif")).toMatch(/^Newsreader,/);
+    expect(/\.large-title\s*\{[^}]*font-family:\s*var\(--font-serif\)/.test(css)).toBe(true);
+    expect(/\.sheet h2\s*\{[^}]*font-family:\s*var\(--font-serif\)/.test(css)).toBe(true);
+  });
+  it("keys show a focus ring", () => {
+    expect(/button:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--accent\)/.test(css)).toBe(true);
+  });
+  it("keys with their own background still show the pressed wash or dim", () => {
+    const wash = [".metro-step", ".stepper .step", ".tctl button:not(.finish)", ".task button.act", ".add-btn", ".settings-btn.file-btn"];
+    for (const sel of wash) {
+      const re = new RegExp(`${sel.replace(/[.[\]()]/g, "\\$&")}:active:not\\(:disabled\\)[^{]*\\{[^}]*background-color:\\s*var\\(--fill\\)`);
+      expect(re.test(css), sel).toBe(true);
+    }
+    expect(/\.tctl \.finish:active[^{]*\{[^}]*opacity:\s*0\.8/.test(css)).toBe(true);
+    expect(/transition:\s*background-color 120ms/.test(css)).toBe(true);
   });
   it("focus view styles are gone", () => {
     expect(css).not.toMatch(/\.focus\b(?!-visible)|\.ring\b|focus-ms/);
   });
   it("has the platform hooks", () => {
     for (const s of [
-      "color-scheme",
+      "color-scheme: light dark",
       "prefers-color-scheme: dark",
       "prefers-reduced-motion",
       "user-select: none",
       "env(safe-area-inset-bottom)",
-      "-webkit-backdrop-filter",
       "-webkit-tap-highlight-color: transparent",
       "text-size-adjust",
     ]) {
       expect(css).toContain(s);
     }
+  });
+  it("the tab bar is flat paper with a hairline, not frosted glass", () => {
+    const bar = /\n\.tabbar\s*\{[^}]*\}/.exec(css)![0];
+    expect(bar).toContain("border-top: 1px solid var(--separator)");
+    expect(bar).not.toContain("backdrop-filter");
   });
   it("snackbar sits above the tab bar", () => {
     const toast = /\.toast\s*\{[^}]*\}/.exec(css)![0];
@@ -66,10 +74,38 @@ describe("base.css", () => {
   });
 });
 
-describe("today.css paused row", () => {
+describe("today.css", () => {
   const today = readFileSync("src/ui/today.css", "utf8");
-  it("keeps .time on one line and shrinks it when paused", () => {
-    expect(/\.task \.time \{[^}]*white-space: nowrap/.test(today)).toBe(true);
-    expect(/\.task\.paused \.time \{[^}]*font-size/.test(today)).toBe(true);
+  it("three-digit tempos fit between the 72px keys at 320px, with a fallback-font note", () => {
+    const rule = /\.metro-bpm\s*\{[^}]*\}/.exec(today)![0];
+    const m = /calc\(\(100vw - (\d+)px\) \/ ([\d.]+)\)/.exec(rule)!;
+    const reserved = Number(m[1]);
+    const divisor = Number(m[2]);
+    expect(rule).toContain("min(var(--fs-bpm)");
+    // Cell width at 320px: the page, minus gutters (22px x2), two 72px keys and two 8px gaps.
+    expect(reserved).toBe(2 * 22 + 2 * 72 + 2 * 8);
+    const cell = 320 - reserved;
+    // Measured Newsreader 300: 3 digits 1.70em, "=" and margins 0.31em. The note comes from a system font: allow 0.8em of its 0.5em size.
+    const need = 3 * 0.5665 + 0.31 + 0.5 * 0.8;
+    const fontPx = cell / divisor;
+    expect(fontPx * need).toBeLessThanOrEqual(cell);
+    expect(divisor).toBeGreaterThanOrEqual(need * 1.1);
+    // maxBpm must stay three digits.
+    expect(config.metronome.maxBpm).toBeLessThan(1000);
+  });
+  it("countdown scales with its length, so long overtime fits at 320px, also in short landscape", () => {
+    const rules = [...today.matchAll(/\.countdown \.t \{[^}]*font-size:\s*min\(([^;]*)\);/g)].map((m) => m[1]!);
+    expect(rules.length).toBe(2);
+    for (const r of rules) expect(r).toContain("calc((100vw - 44px) / (var(--chars, 5) * 0.58))");
+    expect(today).not.toMatch(/data-len=/);
+    // "+100:00" (7 glyphs, digits 0.567em) must fit the 276px cell at 320px.
+    const fontPx = (320 - 44) / (7 * 0.58);
+    expect(fontPx * (5 * 0.5665 + 2 * 0.5)).toBeLessThanOrEqual(276);
+  });
+  it("the deck keeps its horizontal safe-area insets", () => {
+    expect(/\.deck\s*\{[^}]*padding-inline:\s*env\(safe-area-inset-left\) env\(safe-area-inset-right\)/.test(today)).toBe(true);
+  });
+  it("has no t017 gradient, bloom or touches", () => {
+    expect(today).not.toMatch(/bloom|pulse|\.pop\b|\.tick\b|settle|no-anim|--rest-|--full-|--glow|font-rounded|--spring|head-ink|head-accent|head-tint|gradient/);
   });
 });

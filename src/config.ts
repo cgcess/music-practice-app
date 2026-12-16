@@ -72,8 +72,6 @@ export const config = {
     vibrateMs: 300,
     /** Fade/collapse when a row moves between To do and Done. */
     moveMs: 250,
-    /** Swipe release spring-back. */
-    springMs: 250,
     /** Add-task sheet slide/fade. */
     sheetMs: 250,
     /** Fallback removal of the leaving-toast ghost if animationend never fires. */

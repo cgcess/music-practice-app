@@ -1,9 +1,9 @@
 import type { ManifestOptions } from "vite-plugin-pwa";
 
 /** Build-time constants (not user-tunable, so not in src/config.ts). */
-export const THEME_COLOR_LIGHT = "#f2f2f7";
-export const THEME_COLOR_DARK = "#000000";
-export const BACKGROUND_COLOR = "#ffffff";
+export const THEME_COLOR_LIGHT = "#fdfdfc";
+export const THEME_COLOR_DARK = "#15171c";
+export const BACKGROUND_COLOR = "#fdfdfc";
 
 /** Replaces the theme-color placeholders in index.html so these constants are the only literals. */
 export function injectThemeColor(html: string): string {

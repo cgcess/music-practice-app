@@ -102,7 +102,7 @@ describe("repertoire view", () => {
   it("shows the empty card when there are no songs", async () => {
     songs = [];
     const el = await mount();
-    expect(el.querySelector(".empty-card")!.hasAttribute("hidden")).toBe(false);
+    expect(el.querySelector(".empty-note")!.hasAttribute("hidden")).toBe(false);
     expect(el.querySelector("ul")!.hasAttribute("hidden")).toBe(true);
   });
   it("adds a single song and refreshes", async () => {
@@ -145,9 +145,9 @@ describe("repertoire view", () => {
   it("the default (empty) port rejects deleteSong instead of faking a snapshot (t019)", async () => {
     await expect(defaultDeps.repertoire!.deleteSong("x")).rejects.toThrow("No repertoire port");
   });
-  it("toast gets .show (slide-in), loses it when hidden; header has the static wash", async () => {
+  it("toast gets .show (slide-in), loses it when hidden; the header has no gradient wash", async () => {
     await mount();
-    expect(document.querySelector(".large-header")!.classList.contains("wash")).toBe(true);
+    expect(document.querySelector(".large-header")!.classList.contains("wash")).toBe(false);
     await click(document.querySelector(".bulk-btn"));
     (document.querySelector(".sheet textarea") as HTMLTextAreaElement).value = "One";
     await submit(document.querySelector(".sheet form"));

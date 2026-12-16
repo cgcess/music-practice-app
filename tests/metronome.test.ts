@@ -84,31 +84,40 @@ function rig(saved = 100) {
   };
 }
 const q = <T extends Element>(s: string) => document.querySelector(s) as T;
-const bpmText = () => q(".metro-bpm").textContent;
+const bpmText = () => q(".metro-num").textContent;
 const slider = () => q<HTMLInputElement>(".metro-slider");
 
 describe("metronome panel", () => {
-  it("starts collapsed, showing BPM and play; expanding reveals the tempo controls", async () => {
+  it("is always open: tempo keys, a note = tempo readout and play; no toggle", async () => {
     const r = rig();
     await flush();
-    const toggle = q<HTMLButtonElement>(".metro-toggle");
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(bpmText()).toBe("100 BPM");
+    expect(document.querySelector(".metro-toggle")).toBeNull();
+    expect(document.querySelector("[aria-expanded]")).toBeNull();
+    expect(bpmText()).toBe("100");
+    expect(q(".metro-bpm").textContent).toBe("\u2669=100 BPM");
     expect(q<HTMLElement>(".metro-play").getAttribute("aria-label")).toBe("Start metronome");
-    expect(q<HTMLElement>(".metro-controls").hidden).toBe(true);
-    toggle.click();
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(q<HTMLElement>(".metro-controls").hidden).toBe(false);
-    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(q(".metro-controls"));
-    toggle.click();
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(q<HTMLElement>(".metronome").dataset.layout).toBe("deck");
+    for (const b of document.querySelectorAll<HTMLElement>(".metro-step")) expect(b.hidden).toBe(false);
     expect(r.panel.playing()).toBe(false);
+  });
+
+  it("setLayout switches between deck and strip, and onChange reports play and stop", async () => {
+    const changes: boolean[] = [];
+    const r = rig();
+    const panel = createMetronomePanel({ port: { getTempo: async () => 100, setTempo: async () => {} }, env: r.env, layout: "strip", onChange: () => changes.push(panel.playing()) });
+    panels.push(panel);
+    expect(panel.el.dataset.layout).toBe("strip");
+    panel.setLayout("deck");
+    expect(panel.el.dataset.layout).toBe("deck");
+    panel.el.querySelector<HTMLButtonElement>(".metro-play")!.click();
+    panel.el.querySelector<HTMLButtonElement>(".metro-play")!.click();
+    expect(changes).toEqual([true, false]);
   });
 
   it("mount reads getTempo and renders it in text and slider", async () => {
     rig(140);
     await flush();
-    expect(bpmText()).toBe("140 BPM");
+    expect(bpmText()).toBe("140");
     expect(slider().value).toBe("140");
     expect(slider().getAttribute("aria-valuetext")).toBe("140 BPM");
   });
@@ -173,7 +182,7 @@ describe("metronome panel", () => {
     q<HTMLButtonElement>(".metro-play").click();
     slider().value = "60";
     slider().dispatchEvent(new Event("input"));
-    expect(bpmText()).toBe("60 BPM");
+    expect(bpmText()).toBe("60");
     expect(slider().getAttribute("aria-valuetext")).toBe("60 BPM");
     expect(r.log.saves).toEqual([]);
     slider().dispatchEvent(new Event("change"));
@@ -196,7 +205,7 @@ describe("metronome panel", () => {
 
   it("controls have labels, are focusable and are in DOM order", () => {
     rig();
-    const order = [".metro-toggle", ".metro-play", ".metro-step[aria-label='Decrease tempo']", ".metro-slider", ".metro-step[aria-label='Increase tempo']"];
+    const order = [".metro-step[aria-label='Decrease tempo']", ".metro-step[aria-label='Increase tempo']", ".metro-slider", ".metro-play"];
     const els = order.map((s) => q<HTMLElement>(s));
     for (const e of els) {
       expect(e.tabIndex).toBeGreaterThanOrEqual(0);
@@ -207,10 +216,7 @@ describe("metronome panel", () => {
     expect(slider().min).toBe(String(config.metronome.minBpm));
     expect(slider().max).toBe(String(config.metronome.maxBpm));
     const doc = [...document.querySelectorAll("button, input")];
-    // bar order: toggle, then bpm, then play; controls follow the bar
-    expect(doc.indexOf(els[0]!)).toBeLessThan(doc.indexOf(els[1]!));
-    expect(doc.indexOf(els[1]!)).toBeLessThan(doc.indexOf(els[2]!));
-    expect(doc.indexOf(els[2]!)).toBeLessThan(doc.indexOf(els[3]!));
-    expect(doc.indexOf(els[3]!)).toBeLessThan(doc.indexOf(els[4]!));
+    // order: slower, faster, then slider and play
+    for (let i = 0; i + 1 < els.length; i++) expect(doc.indexOf(els[i]!)).toBeLessThan(doc.indexOf(els[i + 1]!));
   });
 });

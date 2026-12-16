@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { todayLocal } from "../dates";
 import { isDoneToday, isDueToday } from "../today/due";
-import { dayProgress } from "../today/progress";
+import { dayProgress, type DayState } from "../today/progress";
 import { formatDate, formatSummary, summarize } from "../today/summary";
 import { TimerController, formatOvertime, formatRemaining, isActive } from "../today/timer";
 import { applyUndo, prepareUndo, type Undo } from "../today/undo";
@@ -10,7 +10,6 @@ import { h } from "./h";
 import { browserMetronomeEnv, createMetronomePanel, type MetronomeEnv } from "./metronome";
 import { icon } from "./icons";
 import type { SongRating, SongSnapshot, TaskItem, TimerPrefs, TodayPort, TodaySong } from "./ports";
-import { createStrengthBar } from "./strengthBar";
 import { attachSwipe } from "./swipe";
 import { createRateReveal } from "./rateReveal";
 import { createTaskForm } from "./taskForm";
@@ -80,8 +79,10 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
   const reveal = createRateReveal(() => renderSongs());
   let tasksLoaded = false;
   let songsLoaded = false;
-  let lastDone: number | null = null;
-  let pulseSeq = 0;
+  let prevState: DayState | null = null;
+  let prevLoaded = false;
+  /** The task shown in the deck (the running one), or null. */
+  let deckTask: TaskItem | null = null;
 
   const shared = env.timer ?? createSharedTimer(env.now);
   const timer = shared.controller;
@@ -90,38 +91,53 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
 
   const reduceMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const entering = new Set<string>();
-  /** Ids whose next rendered row gets the `pop` touch; consumed by render()/renderSongs() like `entering`. */
-  const popTasks = new Set<string>();
-  const popSongs = new Set<string>();
   let doneOpen = true;
 
-  const todoList = h("ul", { class: "task-list inset-list" });
-  const doneList = h("ul", { class: "task-list inset-list" });
+  const todoList = h("ul", { class: "task-list" });
+  const doneList = h("ul", { class: "task-list" });
   const toast = h("div", { class: "toast", role: "status" });
-  const hero = h("div", { class: "hero", "aria-hidden": "true" }, h("div", { class: "layer prog" }), h("div", { class: "layer bloom" }), h("div", { class: "layer glow" }));
   const dateEl = h("p", { class: "date" });
   const summaryEl = h("p", { class: "summary" });
+  const dayLine = h("div", { class: "day-line", "aria-hidden": "true" }, h("div", { class: "ln" }, h("i")), h("span", { class: "barline" }));
   const addBtn = h("button", { type: "button", class: "add-btn", "aria-label": "Add task", onClick: () => form.open() }, icon("plus"));
   const editToggle = h("button", { type: "button", class: "edit-toggle", onClick: () => {
     location.hash = "#/edit";
   } }, "Edit");
-  const strength = createStrengthBar();
-  const metronome = createMetronomePanel({ port: env.port, env: env.metronome ?? browserMetronomeEnv() });
-  const todoEmpty = h("div", { class: "empty-card" });
-  const emptyDue = h("div", { class: "empty-card" }, "No tasks due today. Tap + to add one.");
-  const todoGroup = h("section", { class: "group todo" }, h("h2", { class: "group-title" }, "To do"), todoEmpty, todoList);
+  const metronome = createMetronomePanel({ port: env.port, env: env.metronome ?? browserMetronomeEnv(), layout: "strip", onChange: () => renderDeck() });
+
+  // Practice deck: the running task's countdown above the metronome; folds to the metronome strip when idle.
+  const deckName = h("p", { class: "deck-task" });
+  const deckTime = h("span", { class: "time t" });
+  const deckOf = h("span", { class: "of" });
+  const deckFill = h("i");
+  const pauseBtn = h("button", { type: "button", class: "pause", onClick: () => togglePause() });
+  const finishBtn = h("button", { type: "button", class: "act finish", onClick: () => deckTask && void finish(deckTask) }, "Finish");
+  const taskPart = h(
+    "div",
+    { class: "tpart" },
+    deckName,
+    h("p", { class: "countdown" }, deckTime, deckOf),
+    h("div", { class: "deck-prog", "aria-hidden": "true" }, deckFill),
+    h("div", { class: "tctl" }, pauseBtn, finishBtn),
+  );
+  taskPart.hidden = true;
+  const deck = h("section", { class: "deck", "data-state": "idle", "aria-label": "Practice deck" }, taskPart, metronome.el);
+
+  const todoEmpty = h("div", { class: "empty-note" });
+  const emptyDue = h("div", { class: "empty-note" }, "No tasks due today. Tap + to add one.");
+  const todoGroup = h("section", { class: "group todo", "data-group": "upnext" }, h("h2", { class: "group-title" }, "Up next"), todoEmpty, todoList);
   const doneToggle = h("button", { type: "button", class: "group-toggle", "aria-expanded": "true", onClick: () => toggleDone() });
-  const doneGroup = h("section", { class: "group done-group" }, h("h2", { class: "group-title" }, doneToggle), doneList);
-  const songList = h("ul", { class: "song-list inset-list" });
-  const songEmpty = h("div", { class: "empty-card" }, "Nothing to play today");
+  const doneGroup = h("section", { class: "group done-group", "data-group": "done" }, h("h2", { class: "group-title" }, doneToggle), doneList);
+  const songList = h("ul", { class: "song-list" });
+  const songEmpty = h("div", { class: "empty-note" }, "Nothing to play today");
   const songDone = h("p", { class: "songs-done" }, "All done for today");
-  const songSection = h("section", { class: "group songs" }, h("h2", { class: "group-title" }, "Songs"), songDone, songEmpty, songList);
+  const songSection = h("section", { class: "group songs", "data-group": "songs" }, h("h2", { class: "group-title" }, "Songs"), songDone, songEmpty, songList);
   songSection.hidden = true;
   const el = h(
     "section",
-    { class: "today no-anim state-rest" },
-    hero,
-    h("header", { class: "large-header" }, h("div", { class: "title-row" }, h("h1", { class: "large-title" }, "Today"), editToggle, addBtn), dateEl, summaryEl, strength.el, metronome.el),
+    { class: "today state-rest" },
+    h("header", { class: "large-header" }, dateEl, h("div", { class: "title-row" }, h("h1", { class: "large-title" }, "Today"), editToggle, addBtn), summaryEl, dayLine),
+    deck,
     emptyDue,
     todoGroup,
     songSection,
@@ -129,26 +145,8 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     toast,
   );
   el.style.setProperty("--move-ms", `${config.today.moveMs}ms`);
-  el.style.setProperty("--spring-ms", `${config.today.springMs}ms`);
   const detach: (() => void)[] = [];
 
-  /** Drops the first-paint suppression; called synchronously by every handler that changes progress. */
-  const releaseAnim = () => el.classList.remove("no-anim");
-  /** Restarts the header glow: two identical keyframes under different names, used alternately. */
-  const pulse = () => {
-    if (reduceMotion()) return;
-    const next = el.classList.contains("pulse-a") ? "pulse-b" : "pulse-a";
-    el.classList.remove("pulse-a", "pulse-b");
-    el.dataset.pulse = String(++pulseSeq);
-    el.classList.add(next);
-  };
-  const afterFrames = (fn: () => void) => {
-    if (typeof requestAnimationFrame !== "function") return fn();
-    requestAnimationFrame(() => requestAnimationFrame(fn));
-  };
-  const loadSettled = () => {
-    if (tasksLoaded && songsLoaded) afterFrames(() => !disposed && releaseAnim());
-  };
   let rowDetach: (() => void)[] = [];
 
   const toggleDone = () => {
@@ -166,25 +164,64 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     return !sn.paused && (sn.phase === "overtime" || sn.phase === "timesup");
   };
 
-  const timeText = (): string => {
+  /** Big countdown text and its caption for the deck. */
+  const deckTexts = (t: TaskItem): { t: string; of: string } => {
     const s = timer.snapshot();
-    const pre = s.paused ? "Paused " : "";
-    if (s.phase === "running") return pre + formatRemaining(s.remainingMs);
-    if (s.phase === "overtime") return pre + formatOvertime(s.overtimeMs);
-    if (s.phase === "timesup") return pre + "0:00 time up";
-    return "";
+    const pre = s.paused ? "Paused \u00b7 " : "";
+    const total = formatRemaining(t.minutes * 60000);
+    if (s.phase === "overtime") return { t: formatOvertime(s.overtimeMs), of: `${pre}over ${total}` };
+    if (s.phase === "timesup") return { t: "0:00", of: `${pre}time is up` };
+    return { t: formatRemaining(s.remainingMs), of: `${pre}left of ${total}` };
+  };
+
+  const renderDeckTime = () => {
+    const t = deckTask;
+    if (!t) return;
+    const s = timer.snapshot();
+    const texts = deckTexts(t);
+    deckTime.textContent = texts.t;
+    deckTime.dataset.len = String(texts.t.length);
+    deckTime.style.setProperty("--chars", String(texts.t.length));
+    deckOf.textContent = texts.of;
+    const total = t.minutes * 60000;
+    const frac = s.phase === "running" ? 1 - s.remainingMs / total : 1;
+    deckFill.style.width = `${Math.round(Math.min(1, Math.max(0, frac)) * 100)}%`;
+    deck.classList.toggle("overtime", overtimeNow());
+  };
+
+  /** Chooses the deck state (task, metronome only, idle) from the timer and the metronome. */
+  const renderDeck = () => {
+    if (disposed) return;
+    const s = timer.snapshot();
+    deckTask = isActive(s) ? (tasks.find((t) => t.id === s.taskId) ?? null) : null;
+    const state = deckTask ? "task" : metronome.playing() ? "metronome" : "idle";
+    deck.dataset.state = state;
+    taskPart.hidden = !deckTask;
+    metronome.setLayout(state === "idle" ? "strip" : "deck");
+    if (deckTask) {
+      const paused = s.paused;
+      deckTime.dataset.id = deckTask.id;
+      deckName.textContent = deckTask.name;
+      pauseBtn.dataset.pause = deckTask.id;
+      pauseBtn.setAttribute("aria-label", (paused ? "Resume " : "Pause ") + deckTask.name);
+      pauseBtn.textContent = paused ? "Resume" : "Pause";
+      finishBtn.dataset.act = deckTask.id;
+      finishBtn.setAttribute("aria-label", "Finish " + deckTask.name);
+      deck.classList.toggle("paused", paused);
+      renderDeckTime();
+    } else {
+      deck.classList.remove("paused", "overtime");
+      for (const b of [pauseBtn, finishBtn]) {
+        delete b.dataset.pause;
+        delete b.dataset.act;
+      }
+      delete deckTime.dataset.id;
+    }
   };
 
   const updateTimes = () => {
     timer.tick();
-    const s = timer.snapshot();
-    for (const t of el.querySelectorAll<HTMLElement>(".time")) {
-      t.textContent = t.dataset.id === s.taskId ? timeText() : "";
-    }
-    const over = overtimeNow();
-    for (const li of el.querySelectorAll<HTMLElement>("li.task")) {
-      li.classList.toggle("overtime", li.classList.contains("running") && li.dataset.id === s.taskId && over);
-    }
+    renderDeckTime();
   };
 
   const startTick = () => {
@@ -210,7 +247,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       stopTick();
       env.feedback.releaseWakeLock();
     }
-    render();
+    renderDeck();
   };
 
   const start = (task: TaskItem) => {
@@ -222,7 +259,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
   };
 
   const finish = async (task: TaskItem) => {
-    releaseAnim();
     timer.done();
     stopTick();
     env.feedback.releaseWakeLock();
@@ -238,11 +274,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     }
     task.lastCompletedOn = date;
     if (disposed) return;
-    if (!reduceMotion()) {
-      entering.add(task.id);
-      popTasks.add(task.id);
-    }
-    pulse();
+    if (!reduceMotion()) entering.add(task.id);
     undo = prepareUndo(task.id, prev, env.now());
     showToast("Done", () => void doUndo());
     render();
@@ -278,7 +310,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
   const doUndo = async () => {
     const u = undo;
     if (!u) return;
-    releaseAnim();
     const res = applyUndo(u, env.now(), config.today.undoMs);
     hideToast();
     if (!res) return;
@@ -291,44 +322,24 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
 
   const makeRow = (t: TaskItem, today: string): HTMLElement => {
     const done = isDoneToday(t, today);
-    const running = isRunning(t.id);
-    const paused = running && timer.snapshot().paused;
-    const cls = "task" + (done ? " done" : "") + (running ? " running" : "") + (paused ? " paused" : "") + (running && overtimeNow() ? " overtime" : "") + (entering.has(t.id) ? " entering" : "");
-    const common = [
-      h("span", { class: "name" }, t.name),
-      h("span", { class: "mins" }, `${t.minutes} min`),
-      h("span", { class: "time", "data-id": t.id }, running ? timeText() : ""),
-    ];
-    const bg = h("div", { class: "swipe-bg " + (running ? "finish" : "start"), "aria-hidden": "true" }, icon(running ? "check" : "play"));
+    const cls = "task" + (done ? " done" : "") + (entering.has(t.id) ? " entering" : "");
+    const bg = h("div", { class: "swipe-bg start", "aria-hidden": "true" }, icon("play"));
     const body = h(
       "div",
       { class: "row-body" },
-      ...common,
-      done || !running
-        ? null
-        : h(
-            "button",
-            {
-              type: "button",
-              class: "pause",
-              "data-pause": t.id,
-              "aria-label": (paused ? "Resume " : "Pause ") + t.name,
-              onClick: togglePause,
-            },
-            icon(paused ? "play" : "pause"),
-          ),
+      h("span", { class: "rtext" }, h("span", { class: "name" }, t.name), h("span", { class: "mins" }, `${t.minutes} min`)),
       done
-        ? h("span", { class: "status" + (popTasks.has(t.id) ? " pop" : "") }, "✓ done")
+        ? h("span", { class: "status" }, "\u2713 done")
         : h(
             "button",
             {
               type: "button",
               class: "act",
               "data-act": t.id,
-              "aria-label": (running ? "Finish " : "Start ") + t.name,
+              "aria-label": "Start " + t.name,
               onClick: () => act(t),
             },
-            icon(running ? "check" : "play"),
+            icon("play"),
           ),
     );
     const li = h("li", { class: cls, "data-id": t.id }, done ? null : bg, body);
@@ -341,7 +352,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
             else body.style.removeProperty("transform");
             li.style.setProperty("--reveal", String(Math.min(1, dx / config.today.swipeMinPx)));
           },
-          onEnd: (committed) => {
+          onEnd: () => {
             li.classList.remove("dragging");
             body.style.removeProperty("transform");
             li.style.removeProperty("--reveal");
@@ -360,17 +371,19 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     const today = todayLocal(now);
     for (const d of rowDetach) d();
     rowDetach = [];
+    renderDeck();
     const due = tasks.filter((t) => isDueToday(t, now));
     const todo = due.filter((t) => !isDoneToday(t, today));
     const done = due.filter((t) => isDoneToday(t, today));
+    // The running task lives in the deck, not in the list.
+    const upNext = todo.filter((t) => t.id !== deckTask?.id);
     dateEl.textContent = formatDate(now);
-    todoList.replaceChildren(...todo.map((t) => makeRow(t, today)));
+    todoList.replaceChildren(...upNext.map((t) => makeRow(t, today)));
     doneList.replaceChildren(...done.map((t) => makeRow(t, today)));
     entering.clear();
-    popTasks.clear();
-    todoGroup.hidden = due.length === 0;
-    todoList.hidden = todo.length === 0;
-    todoEmpty.hidden = todo.length > 0;
+    todoGroup.hidden = due.length === 0 || (upNext.length === 0 && deckTask !== null);
+    todoList.hidden = upNext.length === 0;
+    todoEmpty.hidden = upNext.length > 0;
     todoEmpty.textContent = "All done for today";
     doneGroup.hidden = done.length === 0;
     doneList.hidden = !doneOpen;
@@ -381,15 +394,20 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     renderSongs();
   };
 
-  /** Gradient depth, state classes and summary, all derived from the same data as the lists (so a reload is correct). */
+  /** Day line, state classes and summary, all derived from the same data as the lists (so a reload is correct). */
   const renderHeader = () => {
     const now = new Date(env.now());
     const today = todayLocal(now);
-    const prog = dayProgress({ tasks, songs, songsPerDay, songsLoaded: songsLoaded && tasksLoaded, now, today });
+    const loaded = songsLoaded && tasksLoaded;
+    const prog = dayProgress({ tasks, songs, songsPerDay, songsLoaded: loaded, now, today });
     el.style.setProperty("--p", String(prog.state === "done" ? 1 : prog.fraction));
     el.classList.toggle("state-rest", prog.state === "rest");
     el.classList.toggle("state-partial", prog.state === "partial");
     el.classList.toggle("state-daydone", prog.state === "done");
+    // The Day done moment plays only when the day completes while this view is open, never on a plain load.
+    el.classList.toggle("play-done", prog.state === "done" && prevState !== null && prevState !== "done" && prevLoaded);
+    prevState = prog.state;
+    prevLoaded = loaded;
     const sum = summarize(
       tasks.filter((t) => isDueToday(t, now)),
       today,
@@ -400,21 +418,18 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       const text = formatSummary(sum);
       if (sum.due > 0) {
         const n = String(sum.done);
-        const tick = lastDone !== null && lastDone !== sum.done && !reduceMotion();
-        summaryEl.replaceChildren(h("span", { class: "n" + (tick ? " tick" : "") }, n), text.slice(n.length));
+        summaryEl.replaceChildren(h("span", { class: "n" }, n), text.slice(n.length));
       } else {
         summaryEl.textContent = text;
       }
     }
-    lastDone = sum.done;
   };
 
   const makeSongRow = (s: TodaySong): HTMLElement => {
     const interactive = !s.ratedToday;
     const open = interactive && reveal.openId() === s.id;
     const label = songRatings.get(s.id) ?? "Rated";
-    const popped = popSongs.has(s.id);
-    const cls = "song" + (s.ratedToday ? " rated" : "") + (popped ? " settle" : "") + (open ? " open" : "");
+    const cls = "song" + (s.ratedToday ? " rated" : "") + (open ? " open" : "");
     const toggle = () => reveal.set(reveal.openId() === s.id ? null : s.id);
     const bodyAttrs = interactive
       ? {
@@ -435,7 +450,7 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       : s.ratedToday
         ? { class: "row-body", role: "button", "aria-disabled": "true" }
         : { class: "row-body" };
-    const body = h("div", bodyAttrs, h("span", { class: "name" }, s.title), s.ratedToday ? h("span", { class: "status" + (popped ? " pop" : "") }, label) : null);
+    const body = h("div", bodyAttrs, h("span", { class: "name" }, s.title), s.ratedToday ? h("span", { class: "status" }, label) : null);
     if (!interactive) return h("li", { class: cls, "data-song": s.id }, body);
     const actions = reveal.actions(s.id, s.title, (r) => void rateSongRow(s.id, r));
     const li = h("li", { class: cls, "data-song": s.id }, actions, body);
@@ -452,16 +467,11 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     songDone.hidden = !(songs.length > 0 && songs.every((x) => x.ratedToday));
     songList.hidden = songs.length === 0;
     songList.replaceChildren(...songs.map(makeSongRow));
-    popSongs.clear();
     renderHeader();
     if (focusId) el.querySelector<HTMLElement>(`[data-song-body="${focusId}"]`)?.focus();
   };
 
-  /** Whole-repertoire bar; independent of today's songs (shown even when songsPerDay is 0). */
-  const refreshStrength = (animate: boolean) => void strength.refresh(() => env.port.repertoireStrength(), animate);
-
   const loadSongs = async () => {
-    refreshStrength(false);
     try {
       const r = await env.port.listTodaySongs();
       songs = r.songs;
@@ -472,13 +482,11 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       songsLoaded = true;
     }
     renderSongs();
-    loadSettled();
   };
 
   const rateSongRow = async (id: string, rating: SongRating) => {
     const s = songs.find((x) => x.id === id);
     if (!s || s.ratedToday) return;
-    releaseAnim();
     const hadRateFocus = !!(document.activeElement as HTMLElement | null)?.closest?.(".rate");
     let snap: SongSnapshot;
     try {
@@ -490,11 +498,8 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       return;
     }
     songRatings.set(id, rating);
-    refreshStrength(true);
     s.ratedToday = true;
     reveal.clear();
-    if (!reduceMotion()) popSongs.add(id);
-    pulse();
     // One toast: this replaces a pending task toast (and its Undo button).
     showToast(`Rated ${s.title} ${rating}`, () => void undoRating(id, snap));
     renderSongs();
@@ -503,7 +508,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
   };
 
   const undoRating = async (id: string, snap: SongSnapshot) => {
-    releaseAnim();
     hideToast();
     try {
       await env.port.restoreTodaySong(snap);
@@ -512,7 +516,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
       return;
     }
     songRatings.delete(id);
-    refreshStrength(true);
     const s = songs.find((x) => x.id === id);
     if (s) s.ratedToday = false;
     renderSongs();
@@ -530,7 +533,6 @@ export function todayView(env: TodayEnv): { el: HTMLElement; dispose: () => void
     // Chime (within grace) only once the user's sound/vibrate prefs are known.
     if (resumed && !disposed) timer.tick();
     render();
-    loadSettled();
   };
 
   const reloadTasks = async () => {

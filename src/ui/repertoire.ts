@@ -40,8 +40,8 @@ export function repertoireView(
   let deleting = false;
   const reveal = createRateReveal(() => render());
 
-  const list = h("ul", { class: "song-list inset-list" });
-  const empty = h("div", { class: "empty-card" }, "No songs yet. Tap + to add one, or use Bulk add.");
+  const list = h("ul", { class: "song-list" });
+  const empty = h("div", { class: "empty-note" }, "No songs yet. Tap + to add one, or use Bulk add.");
   const toast = h("div", { class: "toast", role: "status" });
   const valueEl = h("span", { class: "stepper-value", "aria-live": "polite" });
   const minus = h("button", { type: "button", class: "step", "aria-label": "Fewer songs per day", onClick: () => void step(-1) }, "−");
@@ -55,7 +55,7 @@ export function repertoireView(
     { class: "repertoire" },
     h(
       "header",
-      { class: "large-header wash" },
+      { class: "large-header" },
       h("div", { class: "title-row" }, h("h1", { class: "large-title" }, "Repertoire"), h("div", { class: "title-actions" }, bulkBtn, addBtn)),
       strength.el,
       stepper,

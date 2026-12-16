@@ -1,45 +1,22 @@
-/* Design tokens: iOS-like system colours. Pure visual values live here, not in config.ts. */
+/* Design tokens: "Score / Airy" (t029). Ink on paper, serif for titles and numerals, system sans for UI.
+   Pure visual values live here, not in config.ts. Token roles:
+   --bg paper, --label ink, --label-2 secondary ink, --separator hairline, --bar-bg progress track,
+   --done / --over / --danger state colours (text-safe), --fill pressed state, --fresh "new song" segment. */
 :root {
   color-scheme: light dark;
-  --bg: #f2f2f7;
-  --bg-elevated: #ffffff;
-  --label: #000000;
-  --label-2: rgba(60, 60, 67, 0.75);
-  --label-3: rgba(60, 60, 67, 0.3);
-  --separator: rgba(60, 60, 67, 0.29);
-  --fill: rgba(120, 120, 128, 0.2);
-  --bar-bg: rgba(249, 249, 249, 0.82);
-  --accent: #5856d6;
-  --accent-tint: rgba(88, 86, 214, 0.12);
-  --on-accent: #ffffff;
-  --row-running: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
-  --row-overtime: color-mix(in srgb, var(--warning) 28%, var(--bg-elevated));
-  --success: #34c759;
-  --warning: #ff9500;
-  --danger: #ff3b30;
-  --success-text: #1f7a34;
-  --warning-text: #a35200;
-  --success-fill: #1f7a34;
-  --on-success: #ffffff;
-  --accent-text: #5856d6;
-  --toast-bg: #1c1c1e;
-  --toast-ink: #ffffff;
-  --toast-undo: #a9a8ff;
-  /* Header gradient (hue 285, intensity 1). sRGB hex of the oklch source in the comment, so tests can read it. */
-  --rest-1: #ebecff; /* oklch(0.95 0.035 285) */
-  --rest-2: #ecf6ff; /* oklch(0.97 0.02 255) */
-  --full-1: #cac9ff; /* oklch(0.86 0.09 285) */
-  --full-2: #c1e2ff; /* oklch(0.90 0.06 250) */
-  --bloom-1: #5437c0; /* oklch(0.46 0.20 285) */
-  --bloom-2: #005db8; /* oklch(0.48 0.17 250) */
-  --bloom-3: #82439d; /* oklch(0.50 0.15 315) */
-  --bloom-ink: #ffffff;
-  --bloom-ink-2: rgba(255, 255, 255, 0.92);
-  --bloom-tint: rgba(255, 255, 255, 0.22);
-  --head-ink-2: rgba(28, 28, 40, 0.78);
-  --head-accent: #3b39a8;
-  --head-tint: rgba(88, 86, 214, 0.14);
-  --glow: rgba(255, 255, 255, 0.75);
+  --bg: #fdfdfc;
+  --label: #1c2030;
+  --label-2: #5f6372;
+  --separator: #e2e3e8;
+  --bar-bg: #e6e6ec;
+  --fill: rgba(28, 32, 48, 0.08);
+  --accent: #3a37a3;
+  --done: #1f7a34;
+  --over: #a84a00;
+  --danger: #b3261e;
+  --fresh: #c9cad3;
+  --sheet-bg: #ffffff;
+  --scrim: rgba(28, 32, 48, 0.28);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -47,60 +24,44 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --gutter: 22px;
   --radius-sm: 8px;
   --radius-md: 10px;
-  --radius-lg: 14px;
   --radius-sheet: 20px;
-  --fs-largetitle: 34px;
-  --fs-title: 22px;
-  --fs-body: 17px;
-  --fs-small: 15px;
+  /* Type scale: sans for UI, serif for titles, names and numerals. */
   --fs-caption: 13px;
+  --fs-small: 14px;
+  --fs-body: 17px;
+  --fs-row: 19px;
+  --fs-group: 20px;
+  --fs-heading: 22px;
+  --fs-task: 24px;
+  --fs-key: 36px;
+  --fs-title: 38px;
+  --fs-bpm: 80px;
+  --fs-countdown: 124px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --tabbar-h: 49px;
+  --tabbar-h: 56px;
   --font: -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  --font-rounded: ui-rounded, "SF Pro Rounded", var(--font);
-  --spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1, 1.077 30.6%, 0.998 38.7%, 0.976 42.7%, 0.971 45.1%, 0.973 47.5%, 0.993 56.7%, 1.002 63.6%, 1.003 71.8%, 1);
+  --font-serif: Newsreader, "Iowan Old Style", Georgia, serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --bg-elevated: #1c1c1e;
-    --label: #ffffff;
-    --label-2: rgba(235, 235, 245, 0.7);
-    --label-3: rgba(235, 235, 245, 0.3);
-    --separator: rgba(84, 84, 88, 0.65);
-    --fill: rgba(120, 120, 128, 0.36);
-    --bar-bg: rgba(29, 29, 31, 0.8);
-    --accent: #5e5ce6;
-    --accent-tint: rgba(94, 92, 230, 0.22);
-    --row-running: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
-    --row-overtime: color-mix(in srgb, var(--warning) 28%, var(--bg-elevated));
-    --success: #30d158;
-    --warning: #ff9f0a;
-    --danger: #ff453a;
-    --success-text: #30d158;
-    --warning-text: #ff9f0a;
-    --success-fill: #30d158;
-    --on-success: #000000;
-    --accent-text: #b9b8ff;
-    --toast-bg: #f2f2f7;
-    --toast-ink: #000000;
-    --toast-undo: #4b49c9;
-    --rest-1: #1d1c34; /* oklch(0.24 0.045 285) */
-    --rest-2: #0a1421; /* oklch(0.19 0.03 255) */
-    --full-1: #433889; /* oklch(0.40 0.13 285) */
-    --full-2: #003969; /* oklch(0.34 0.10 250) */
-    --bloom-1: #543bbb; /* oklch(0.46 0.19 285) */
-    --bloom-2: #004c9f; /* oklch(0.42 0.16 250) */
-    --bloom-3: #763790; /* oklch(0.46 0.15 315) */
-    --bloom-ink-2: rgba(255, 255, 255, 0.88);
-    --head-ink-2: rgba(235, 235, 245, 0.78);
-    --head-accent: #b9b8ff;
-    --head-tint: rgba(185, 184, 255, 0.18);
-    --glow: rgba(151, 147, 230, 0.55); /* oklch(0.70 0.12 285 / 0.55) */
-                  }
+    --bg: #15171c;
+    --label: #ebeae5;
+    --label-2: #a3a4ad;
+    --separator: #2c2f37;
+    --bar-bg: #2c2f37;
+    --fill: rgba(235, 234, 229, 0.1);
+    --accent: #b0aeff;
+    --done: #66d685;
+    --over: #ffa552;
+    --danger: #ff8a80;
+    --fresh: #4a4d57;
+    --sheet-bg: #1d2027;
+    --scrim: rgba(0, 0, 0, 0.5);
+  }
 }
 
 /* Reset */
@@ -113,7 +74,7 @@ html {
 }
 body {
   margin: 0;
-  font: var(--fs-body) / 1.3 var(--font);
+  font: var(--fs-body) / 1.4 var(--font);
   color: var(--label);
   background: var(--bg);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
@@ -126,12 +87,21 @@ a { color: var(--accent); }
 nav, button, header, .group-title, .toast, .tabbar { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 input { user-select: text; -webkit-user-select: text; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Pressed state on every key: a quick wash of ink, no hover effects. */
+/* Zero specificity so solid and outlined keys can set their own background. */
+:where(button:active:not(:disabled)) { background-color: var(--fill); }
+/* Keys that set their own background beat the zero-specificity rule above, so they get the wash explicitly. */
+.metro-step, .stepper .step, .tctl button, .task button.act, .add-btn, .settings-btn.file-btn { transition: background-color 120ms var(--ease); }
+.metro-step:active:not(:disabled), .stepper .step:active:not(:disabled), .tctl button:not(.finish):active:not(:disabled), .task button.act:active:not(:disabled), .add-btn:active:not(:disabled), .settings-btn.file-btn:active:not(:disabled) { background-color: var(--fill); }
+/* Solid ink keys dim instead, since a wash would hide their paper-coloured label. */
+.tctl .finish:active:not(:disabled), .settings-btn:not(.file-btn):active:not(:disabled), .metro-play:active:not(:disabled), .sheet-actions button[type="submit"]:active:not(:disabled) { opacity: 0.8; }
 
 /* Shell */
 #app { min-height: 100dvh; }
-main { padding: var(--space-4); outline: none; }
+main { padding: var(--space-4) var(--gutter) 0; outline: none; }
 footer {
-  padding: 0 var(--space-4) calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-5));
+  padding: 0 var(--gutter) calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-5));
   color: var(--label-2);
   font-size: var(--fs-caption);
   text-align: center;
@@ -145,10 +115,8 @@ footer {
   display: flex;
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--bar-bg);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  border-top: 0.5px solid var(--separator);
+  background: var(--bg);
+  border-top: 1px solid var(--separator);
 }
 .tabbar a {
   flex: 1;
@@ -160,30 +128,20 @@ footer {
   min-height: 44px;
   color: var(--label-2);
   text-decoration: none;
-  font-size: 10px;
-  font-weight: 500;
+  font-size: var(--fs-caption);
 }
-.tabbar a[aria-current="page"] { color: var(--accent); }
-.tabbar svg { width: 25px; height: 25px; }
+.tabbar a[aria-current="page"] { color: var(--label); font-weight: 600; }
+.tabbar svg { width: 24px; height: 24px; }
 
 /* Large title header */
-.large-header { padding: var(--space-4) var(--space-1) var(--space-2); }
-.large-title { margin: 0; font-family: var(--font-rounded); font-size: var(--fs-largetitle); font-weight: 700; letter-spacing: 0.37px; line-height: 1.15; }
+.large-header { padding: var(--space-2) 0; }
+.large-title { margin: 0; font-family: var(--font-serif); font-size: var(--fs-title); font-weight: 500; letter-spacing: -0.01em; line-height: 1.15; }
 
-.large-header.wash { background: radial-gradient(120% 90% at 15% 0%, var(--rest-1), transparent 70%), radial-gradient(90% 80% at 95% 15%, var(--rest-2), transparent 70%); border-radius: var(--radius-lg); }
-
-/* Empty-state card and inset grouped list */
-.empty-card {
-  margin: var(--space-3) 0;
-  padding: var(--space-5) var(--space-4);
-  background: var(--bg-elevated);
-  border-radius: var(--radius-lg);
-  color: var(--label-2);
-  text-align: center;
-}
-.group-title { margin: var(--space-5) var(--space-4) var(--space-2); font-size: var(--fs-caption); font-weight: 400; text-transform: uppercase; color: var(--label-2); }
-.inset-list { list-style: none; margin: 0; padding: 0; background: var(--bg-elevated); border-radius: var(--radius-lg); overflow: hidden; }
-.inset-list > li + li { border-top: 0.5px solid var(--separator); }
+/* Empty note, group headings and hairline lists: no cards. */
+.empty-note { margin: var(--space-3) 0; color: var(--label-2); font-family: var(--font-serif); font-style: italic; font-size: var(--fs-row); }
+.group-title { margin: 28px 0 6px; font-family: var(--font-serif); font-size: var(--fs-group); font-style: italic; font-weight: 400; line-height: 1.3; color: var(--label-2); }
+.task-list, .song-list { list-style: none; margin: 0; padding: 0; }
+.task-list > li + li, .song-list > li + li { border-top: 1px solid var(--separator); }
 
 /* Snackbar floats above the tab bar */
 .toast {
@@ -197,17 +155,17 @@ footer {
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--toast-bg);
-  color: var(--toast-ink);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-md);
+  background: var(--sheet-bg);
+  color: var(--label);
+  box-shadow: inset 0 0 0 1px var(--separator), 0 6px 20px rgba(0, 0, 0, 0.14);
   transform: translateY(0);
   opacity: 1;
-  transition: transform 420ms var(--spring), opacity 200ms var(--ease);
+  transition: transform 300ms var(--ease), opacity 200ms var(--ease);
 }
 @starting-style { .toast.show { transform: translateY(140%); opacity: 0; } }
 .toast:empty { display: none; }
-.toast button.undo { background: none; border: 0; padding: var(--space-2); min-height: 44px; color: var(--toast-undo); font-weight: 600; }
+.toast button.undo { background: none; border: 0; padding: var(--space-2); min-height: 44px; color: var(--accent); font-weight: 600; }
 /* Leave clone: a separate rule on purpose (not grouped with .toast); it repeats the layout since it has no .toast class. */
 .toast-leaving {
   position: fixed;
@@ -218,10 +176,10 @@ footer {
   display: flex;
   align-items: center;
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--toast-bg);
-  color: var(--toast-ink);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-md);
+  background: var(--sheet-bg);
+  color: var(--label);
+  box-shadow: inset 0 0 0 1px var(--separator), 0 6px 20px rgba(0, 0, 0, 0.14);
   pointer-events: none;
   animation: toast-out 300ms var(--ease) forwards;
 }
@@ -235,7 +193,7 @@ footer {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--scrim);
   animation: fade-in var(--sheet-ms, 250ms) var(--ease);
 }
 .sheet {
@@ -244,25 +202,27 @@ footer {
   max-height: 85dvh;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
-  background: var(--bg);
+  padding: var(--space-4) var(--gutter) calc(var(--space-4) + env(safe-area-inset-bottom));
+  background: var(--sheet-bg);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   animation: slide-up var(--sheet-ms, 250ms) var(--ease);
 }
-.sheet h2 { margin: 0 0 var(--space-3); font-family: var(--font-rounded); font-size: var(--fs-title); text-align: center; }
+.sheet h2 { margin: 0 0 var(--space-3); font-family: var(--font-serif); font-size: var(--fs-heading); font-weight: 500; text-align: center; }
 .sheet input[type="text"], .sheet input[type="number"] {
   width: 100%;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) 0;
   border: 0;
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  font-size: 16px; /* 16px stops iOS zooming on focus */
+  border-bottom: 1.5px solid var(--label);
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-serif);
+  font-size: var(--fs-row);
 }
-.sheet label.field { display: block; margin-bottom: var(--space-3); font-size: var(--fs-small); color: var(--label-2); }
+.sheet label.field { display: block; margin-bottom: var(--space-4); font-size: var(--fs-caption); color: var(--label-2); }
 .sheet label.field input { margin-top: var(--space-1); color: var(--label); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
-.chips legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--fs-small); color: var(--label-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; border: 0; margin: 0 0 var(--space-3); padding: 0; }
+.chips legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--fs-caption); color: var(--label-2); }
 .chip { position: relative; }
 .chip input { position: absolute; opacity: 0; inset: 0; margin: 0; }
 .chip span {
@@ -273,16 +233,18 @@ footer {
   min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: 22px;
-  background: var(--fill);
+  box-shadow: inset 0 0 0 1.5px var(--label);
   font-size: var(--fs-small);
 }
-.chip input:checked + span { background: var(--accent); color: var(--on-accent); }
-.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip input:checked + span { background: var(--label); color: var(--bg); box-shadow: none; }
+.chip input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sheet .error { min-height: 1.3em; margin: 0 0 var(--space-2); color: var(--danger); font-size: var(--fs-small); }
 .sheet-actions { display: flex; gap: var(--space-3); }
-.sheet-actions button { flex: 1; min-height: 48px; border: 0; border-radius: var(--radius-md); background: var(--fill); font-weight: 600; }
-.sheet-actions button[type="submit"] { background: var(--accent); color: var(--on-accent); }
-.sheet-actions button.danger { background: none; color: var(--danger); }
+.sheet-actions button { flex: 1; min-height: 52px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: inset 0 0 0 1.5px var(--label); }
+.sheet-actions button:active:not(:disabled) { background-color: var(--fill); }
+.sheet-actions button[type="submit"] { background: var(--label); color: var(--bg); box-shadow: none; }
+.sheet-actions button.danger { box-shadow: none; color: var(--danger); }
+.sheet textarea { width: 100%; min-height: 160px; margin-top: var(--space-1); padding: var(--space-2) 0; border: 0; border-bottom: 1.5px solid var(--label); border-radius: 0; background: none; color: var(--label); font-family: var(--font-serif); font-size: var(--fs-row); resize: vertical; }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slide-up { from { transform: translateY(100%); } to { transform: none; } }
@@ -291,41 +253,46 @@ footer {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* Repertoire strength bar (t018). Ink is set per header; shades are percentages of it (see docs/decisions.md). */
-.strength { --sb-ink: var(--label); --sb-text: var(--head-ink-2); margin-top: var(--space-2); }
+/* Repertoire strength bar (t018): flat segments in the state colours; counts underneath. Stays on Repertoire only. */
+.strength { margin: var(--space-3) 0 var(--space-1); }
 .strength[hidden] { display: none; }
-.strength-bar { display: flex; height: 6px; overflow: hidden; border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-ink) 65%, transparent); }
-.strength-bar .seg { flex: 0 1 0; min-width: 0; transition: background-color 900ms var(--ease); }
-.strength-bar .well { background: var(--sb-ink); }
-.strength-bar .okay { background: color-mix(in srgb, var(--sb-ink) 82%, transparent); }
-.strength-bar .poorly { background: color-mix(in srgb, var(--sb-ink) 65%, transparent); }
-.strength-bar .fresh { background: transparent; }
-.strength.animate .seg { transition: flex-grow 400ms var(--ease), background-color 900ms var(--ease); }
-.strength-counts { margin: var(--space-1) 0 0; color: var(--sb-text); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; transition: color 900ms var(--ease); }
+.strength-bar { display: flex; height: 6px; gap: 2px; overflow: hidden; }
+.strength-bar .seg { flex: 0 1 0; min-width: 0; border-radius: 1px; }
+.strength-bar .well { background: var(--done); }
+.strength-bar .okay { background: var(--accent); }
+.strength-bar .poorly { background: var(--over); }
+.strength-bar .fresh { background: var(--fresh); }
+.strength.animate .seg { transition: flex-grow 400ms var(--ease); }
+.strength-counts { margin: 6px 0 0; color: var(--label-2); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
-  .strength .seg, .strength.animate .seg, .strength-counts { transition: none; }
+  .strength .seg, .strength.animate .seg { transition: none; }
 }
 
 /* Settings: backup rows */
 .settings-list { margin-top: var(--space-3); }
-.settings-row { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
-.settings-row p { margin: 0; color: var(--label-2); font-size: var(--fs-small); }
+.settings-row { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-2) 0; }
+.settings-row + .settings-row { border-top: 1px solid var(--separator); }
+.settings-row p { flex: 1; margin: 0; color: var(--label-2); font-size: var(--fs-small); }
 .settings-btn {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
+  min-height: 44px;
+  padding: 0 var(--space-4);
   border: 0;
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: 22px;
+  background: var(--label);
+  color: var(--bg);
   font: inherit;
-  font-weight: 600;
+  font-size: var(--fs-small);
+  white-space: nowrap;
   cursor: pointer;
 }
+.settings-btn.file-btn { background: none; color: var(--label); box-shadow: inset 0 0 0 1.5px var(--label); }
 .settings-btn:disabled { opacity: 0.5; }
 /* The real file input stays in the layout (not display:none) so iOS opens the picker reliably. */
 .file-btn { position: relative; overflow: hidden; }
 .file-btn input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-.settings-status { min-height: 1.3em; margin: var(--space-3) var(--space-1) 0; font-size: var(--fs-small); }
+.settings-status { min-height: 1.3em; margin: var(--space-3) 0 0; font-size: var(--fs-small); }
 .settings-status.error { color: var(--danger); }

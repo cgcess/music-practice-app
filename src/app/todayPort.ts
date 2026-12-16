@@ -4,7 +4,6 @@ import { todayLocal } from "../dates";
 import type { Settings, Task } from "../data/schema";
 import { dailySelection } from "../sr/scheduler";
 import { rateOnDay } from "./rating";
-import { strengthCounts } from "../sr/strength";
 import { topUpToday } from "./topUp";
 import type { TodayPort } from "../ui/ports";
 
@@ -89,9 +88,6 @@ export function makeTodayPort(
     rateTodaySong: (id, rating) => rateOnDay(store, deps, id, rating),
     async restoreTodaySong(snapshot) {
       await store.putSong(snapshot);
-    },
-    async repertoireStrength() {
-      return strengthCounts(await store.listSongs());
     },
   };
 }

@@ -1,17 +1,7 @@
 /**
- * t017 contrast checks, computed from the tokens in base.css (sRGB hex/rgba; the oklch source is only in comments).
- * Thresholds: 4.5:1 for text, 3:1 for large text and UI glyphs (asserted at 4.5 where the pair already passes).
- * Pairs, per theme (light and dark):
- *  - Today header at rest, partial (full stops), p=0.5 (sRGB blend of rest and full) and bloom (all stops):
- *    title, .date, .summary, Edit toggle, add button glyph on its tint. On bloom the ink is white.
- *  - Repertoire wash: title on --rest-1/--rest-2.
- *  - t018 strength bar: segments at 100/82/65% of the header ink and the 65% "not yet" outline (>= 3:1 vs
- *    each Today state, the Repertoire wash and the page), counts text (>= 4.5:1; Repertoire uses --head-ink-2).
- *  - Undo on the toast; success text on card and page; warning text on card.
- *  - Rate buttons: rough, ok, solid (tinted fills with coloured text).
- *  - Running act icon (on-accent on accent); swipe icons (on-accent on accent, on-success on success-fill).
- *  - t026 secondary label text (--label-2): on page, card, running row, overtime row, tab bar (bar blended over
- *    page first, an approximation of the blurred bar), footer on page; rated Today rows read from today.css.
+ * t029 contrast checks, computed from the tokens in base.css (sRGB hex/rgba).
+ * Thresholds: 4.5:1 for text, 3:1 for large text and UI parts that identify a state (see the exclusions at the end).
+ * Replaces the t017/t026 header-gradient, bloom, card and --label-2 checks: those tokens no longer exist.
  * Set CONTRAST_REPORT=1 to print the worst ratio of each group (recorded in docs/decisions.md).
  */
 import { readFileSync } from "node:fs";
@@ -44,7 +34,6 @@ const token = (theme: "light" | "dark", name: string): RGBA => {
 };
 const over = (f: RGBA, b: RGB): RGB => [0, 1, 2].map((i) => Math.round(f[i]! * f[3] + b[i]! * (1 - f[3]))) as RGB;
 const solid = (c: RGBA): RGB => [c[0], c[1], c[2]];
-const mix = (a: RGB, b: RGB, p: number): RGB => [0, 1, 2].map((i) => Math.round(a[i]! * p + b[i]! * (1 - p))) as RGB;
 const lum = (c: RGB) => {
   const f = (v: number) => {
     v /= 255;
@@ -59,16 +48,16 @@ const ratio = (a: RGB, b: RGB) => {
 };
 
 const todayCss = readFileSync("src/ui/today.css", "utf8");
-/** Body of every rule in today.css whose selector starts with `prefix`. */
-function rulesStartingWith(src: string, prefix: string): { sel: string; body: string }[] {
-  const out: { sel: string; body: string }[] = [];
+/** Every rule in a stylesheet whose selector equals `sel` (comma lists are split). */
+function rulesFor(src: string, sel: string): string[] {
+  const out: string[] = [];
   for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const sel = m[1]!.trim();
-    if (sel.startsWith(prefix)) out.push({ sel, body: m[2]! });
+    const sels = m[1]!.split(",").map((x) => x.replace(/\/\*.*?\*\//g, "").trim());
+    if (sels.includes(sel)) out.push(m[2]!);
   }
   return out;
 }
-const colorOf = (body: string) => /(?:^|[\s;])color:\s*([^;]+)/.exec(body)?.[1]?.trim();
+const decl = (body: string, prop: string) => new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]+)`).exec(body)?.[1]?.trim();
 
 const report: Record<string, number> = {};
 function checkIn(theme0: string, group: string, fg: RGB, bg: RGB, min: number) {
@@ -82,100 +71,89 @@ describe.each(["light", "dark"] as const)("contrast (%s)", (theme) => {
   const check = (group: string, fg: RGB, bg: RGB, min: number) => checkIn(theme, group, fg, bg, min);
   const t = (n: string) => token(theme, n);
   const page = solid(t("--bg"));
-  const card = solid(t("--bg-elevated"));
-  const label = solid(t("--label"));
+  const sheet = solid(t("--sheet-bg"));
+  const ink = solid(t("--label"));
+  const ink2 = solid(t("--label-2"));
 
-  const states: Record<string, RGB[]> = {
-    rest: [solid(t("--rest-1")), solid(t("--rest-2"))],
-    partial: [solid(t("--full-1")), solid(t("--full-2"))],
-    mid: [mix(solid(t("--full-1")), solid(t("--rest-1")), 0.5), mix(solid(t("--full-2")), solid(t("--rest-2")), 0.5)],
-    bloom: [solid(t("--bloom-1")), solid(t("--bloom-2")), solid(t("--bloom-3"))],
-  };
-
-  for (const [name, stops] of Object.entries(states)) {
-    it(`header text and controls on ${name}`, () => {
-      const bloom = name === "bloom";
-      for (const bg of stops) {
-        check(`header ${name}: title`, bloom ? solid(t("--bloom-ink")) : label, bg, 4.5);
-        check(`header ${name}: date and summary`, over(bloom ? t("--bloom-ink-2") : t("--head-ink-2"), bg), bg, 4.5);
-        check(`header ${name}: Edit toggle`, bloom ? solid(t("--bloom-ink")) : solid(t("--head-accent")), bg, 4.5);
-        const fill = over(bloom ? t("--bloom-tint") : t("--head-tint"), bg);
-        check(`header ${name}: add button glyph`, bloom ? solid(t("--bloom-ink")) : solid(t("--head-accent")), fill, 3);
-      }
-    });
-  }
-
-  it("Repertoire wash title", () => {
-    for (const k of ["--rest-1", "--rest-2"]) check("repertoire wash: title", label, solid(t(k)), 4.5);
-  });
-  it("strength bar segments, outline and counts text", () => {
-    const shades = { well: 1, okay: 0.82, poorly: 0.65, "not yet outline": 0.65 };
-    const run = (where: string, ink: RGB, stops: RGB[]) => {
-      for (const bg of stops) for (const [n, pct] of Object.entries(shades)) check(`bar ${where}: ${n}`, mix(ink, bg, pct), bg, 3);
-    };
-    for (const [name, stops] of Object.entries(states)) {
-      const bloom = name === "bloom";
-      run(`today ${name}`, bloom ? solid(t("--bloom-ink")) : label, stops);
-      for (const bg of stops) check(`counts text today ${name}`, over(t(bloom ? "--bloom-ink-2" : "--head-ink-2"), bg), bg, 4.5);
+  it("text tokens on paper and on the sheet (4.5:1)", () => {
+    for (const [n, bg] of [["page", page], ["sheet and toast", sheet]] as const) {
+      for (const k of ["--label", "--label-2", "--accent", "--done", "--over", "--danger"]) check(`${k} on ${n}`, solid(t(k)), bg, 4.5);
     }
-    const wash = [solid(t("--rest-1")), solid(t("--rest-2"))];
-    run("repertoire wash", label, wash);
-    run("page", label, [page]);
-    for (const bg of wash) check("counts text on repertoire wash (--head-ink-2)", over(t("--head-ink-2"), bg), bg, 4.5);
   });
-  it("Undo on the toast", () => {
-    check("toast: Undo", solid(t("--toast-undo")), solid(t("--toast-bg")), 4.5);
-    check("toast: message", solid(t("--toast-ink")), solid(t("--toast-bg")), 4.5);
+  it("solid ink buttons: paper text on ink (Finish, Save, Add, chips, play)", () => {
+    check("paper on ink", page, ink, 4.5);
   });
-  it("success and warning text", () => {
-    check("success text on card", solid(t("--success-text")), card, 4.5);
-    check("success text on page", solid(t("--success-text")), page, 4.5);
-    check("warning text on card", solid(t("--warning-text")), card, 4.5);
+  it("pressed state keeps the label readable", () => {
+    const pressed = over(t("--fill"), page);
+    check("label on pressed", ink, pressed, 4.5);
+    check("label-2 on pressed", ink2, pressed, 4.5);
   });
-  it("rate buttons", () => {
-    const rough = mix(solid(t("--warning")), card, 0.22);
-    const good = mix(solid(t("--success")), card, 0.22);
-    const ok = over(t("--accent-tint"), card);
-    check("rate rough", solid(t("--warning-text")), rough, 4.5);
-    check("rate solid", solid(t("--success-text")), good, 4.5);
-    check("rate ok", solid(t("--accent-text")), ok, 4.5);
+  it("UI parts that carry state (3:1): day-line fill, key and ring strokes, dots, progress fill", () => {
+    check("day-line fill --done", solid(t("--done")), page, 3);
+    check("key and ring strokes --label", ink, page, 3);
+    check("progress fill --accent", solid(t("--accent")), page, 3);
+    check("overtime --over", solid(t("--over")), page, 3);
+    check("Day done barline --label", ink, page, 3);
+    check("hollow new-song dot --label-2", ink2, page, 3);
   });
-  it("secondary label text", () => {
-    const l2 = t("--label-2");
-    const bar = over(t("--bar-bg"), page);
-    const running = mix(solid(t("--accent")), card, 0.14);
-    const overtime = mix(solid(t("--warning")), card, 0.28);
-    const bgs: Record<string, RGB> = { page, card, "running row": running, "overtime row": overtime, "tab bar": bar };
-    for (const [n, bg] of Object.entries(bgs)) check(`label-2 on ${n}`, over(l2, bg), bg, 4.5);
-    // Footer text colour is read from base.css.
+  it("tempo, per-day and chip key outlines are drawn in --label (3:1 asserted above)", () => {
+    const repertoireCss = readFileSync("src/ui/repertoire.css", "utf8");
+    const cases: [string, string, string][] = [
+      [todayCss, ".metro-step", ".metro-step"],
+      [repertoireCss, ".stepper .step", ".stepper .step"],
+      [css, ".chip span", ".chip span"],
+    ];
+    for (const [src, sel, name] of cases) {
+      const rule = rulesFor(src, sel)[0];
+      expect(rule, `${name} rule`).toBeDefined();
+      expect(decl(rule!, "box-shadow"), name).toMatch(/inset 0 0 0 1\.5px var\(--label\)$/);
+    }
+    check("key outline --label", ink, page, 3);
+  });
+  it("secondary label text (--label-2) on every surface that uses it", () => {
+    check("label-2 on page", ink2, page, 4.5);
+    check("label-2 on sheet", ink2, sheet, 4.5);
+    // The footer and rated Today rows read their colours from the real rules.
     const footer = /\nfooter\s*\{([^}]*)\}/.exec(css)?.[1];
     expect(footer, "footer rule found").toBeDefined();
-    expect(colorOf(footer!)).toBe("var(--label-2)");
-    check("label-2 footer on page", over(l2, page), page, 4.5);
-    // Rated Today rows: the real rules, no fade, grey name and status on the card.
-    const rated = rulesStartingWith(todayCss, ".song.rated");
-    expect(rated.length, ".song.rated rules found").toBeGreaterThan(0);
-    for (const r of rated) expect(r.body, `${r.sel} has no opacity`).not.toMatch(/opacity/);
-    const name = rated.find((r) => r.sel === ".song.rated .name");
-    expect(name, ".song.rated .name rule").toBeDefined();
-    expect(colorOf(name!.body)).toBe("var(--label-2)");
-    const status = rulesStartingWith(todayCss, ".song .status").find((r) => r.sel === ".song .status");
-    expect(status, ".song .status rule").toBeDefined();
-    expect(colorOf(status!.body)).toBe("var(--label-2)");
-    check("label-2 rated row (name, status)", over(l2, card), card, 4.5);
+    expect(decl(footer!, "color")).toBe("var(--label-2)");
+    const tab = rulesFor(css, ".tabbar a")[0]!;
+    expect(decl(tab, "color")).toBe("var(--label-2)");
+    for (const sel of [".song.rated .name", ".song .status", ".task.done .name", ".task .mins, .task .status"]) {
+      const rules = rulesFor(todayCss, sel.split(",")[0]!.trim());
+      expect(rules.length, `${sel} rule`).toBeGreaterThan(0);
+      for (const r of rules) expect(r, `${sel} has no opacity`).not.toMatch(/opacity/);
+    }
+    expect(decl(rulesFor(todayCss, ".song.rated .name")[0]!, "color")).toBe("var(--label-2)");
+    expect(decl(rulesFor(todayCss, ".song .status")[0]!, "color")).toBe("var(--label-2)");
+    expect(decl(rulesFor(todayCss, ".task.done .name")[0]!, "color")).toBe("var(--label-2)");
     // Hierarchy: secondary stays lighter than primary.
-    const l = ratio(label, card);
-    const s2 = ratio(over(l2, card), card);
-    report[`${theme} hierarchy label on card`] = l;
-    report[`${theme} hierarchy label-2 on card`] = s2;
-    expect(s2).toBeLessThan(l);
+    expect(ratio(ink2, page)).toBeLessThan(ratio(ink, page));
   });
-  it("running act icon and swipe icons", () => {
-    check("running act icon", solid(t("--on-accent")), solid(t("--accent")), 4.5);
-    check("swipe start icon", solid(t("--on-accent")), solid(t("--accent")), 4.5);
-    check("swipe finish icon", solid(t("--on-success")), solid(t("--success-fill")), 4.5);
+  it("the Day done line and the rate keys use the tokens asserted above", () => {
+    expect(decl(rulesFor(todayCss, ".day-line .ln i")[0]!, "background")).toBe("var(--done)");
+    expect(decl(rulesFor(todayCss, ".state-daydone .day-line .ln")[0]!, "background")).toBe("var(--label)");
+    expect(decl(rulesFor(todayCss, ".song button.rate-rough")[0]!, "color")).toBe("var(--over)");
+    expect(decl(rulesFor(todayCss, ".song button.rate-ok")[0]!, "color")).toBe("var(--accent)");
+    expect(decl(rulesFor(todayCss, ".song button.rate-solid")[0]!, "color")).toBe("var(--done)");
+    // Rate keys sit on the page colour.
+    expect(decl(rulesFor(todayCss, ".song-actions")[0]!, "background")).toBe("var(--bg)");
+  });
+  it("Undo and message on the toast", () => {
+    const toast = /\n\.toast\s*\{([^}]*)\}/.exec(css)![1]!;
+    expect(decl(toast, "background")).toBe("var(--sheet-bg)");
+    expect(/\.toast button\.undo\s*\{[^}]*color:\s*var\(--accent\)/.test(css)).toBe(true);
+    check("toast Undo --accent", solid(t("--accent")), sheet, 4.5);
+    check("toast message --label", ink, sheet, 4.5);
   });
 });
+
+/*
+ * Recorded exclusions (docs/decisions.md, t029): the 1px --separator hairlines between rows and around the strip,
+ * the --bar-bg progress track, and the --fresh "new" segment are
+ * about 1.2-1.6:1 on paper. Key and ring outlines are not excluded: they use --label (asserted above). None of them is needed to identify a control or a state: the label or glyph (ink, asserted
+ * above) names the control, and the green fill / ink line carries the progress. They are decoration, like a rule on paper.
+ */
 
 afterAll(() => {
   // eslint-disable-next-line no-console

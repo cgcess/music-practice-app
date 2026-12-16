@@ -86,7 +86,6 @@ function mk(timer?: SharedTimer) {
       return prefs;
     },
     getTempo: async () => tempo,
-    repertoireStrength: async () => ({ well: 0, okay: 0, poorly: 0, fresh: 0 }),
     setTempo: async (b) => {
       tempo = b;
       tempoSaves.push(b);
@@ -151,9 +150,14 @@ const swipe = (el: Element, dx: number, dy = 0) => {
   el.dispatchEvent(ev("pointerup", dx, dy));
 };
 const row = (id: string) => document.querySelector(`li[data-id="${id}"]`) as HTMLElement;
-const btn = (id: string) => row(id).querySelector("button.act") as HTMLButtonElement;
-const pauseBtn = (id: string) => row(id).querySelector("button.pause") as HTMLButtonElement | null;
-const timeOf = (id: string) => row(id).querySelector(".time")!.textContent;
+/** Start button in the list, or Finish in the deck while that task runs. */
+const btn = (id: string) => document.querySelector(`[data-act="${id}"]`) as HTMLButtonElement;
+const pauseBtn = (id: string) => document.querySelector(`.deck button.pause[data-pause="${id}"]`) as HTMLButtonElement | null;
+const deck = () => document.querySelector(".deck") as HTMLElement;
+const isRunning = (id: string) => deck().dataset.state === "task" && document.querySelector(`.deck .time[data-id="${id}"]`) !== null;
+/** The big countdown, and the caption under it. */
+const timeOf = (id: string) => document.querySelector(`.deck .time[data-id="${id}"]`)?.textContent ?? "";
+const ofText = () => document.querySelector(".deck .of")!.textContent!;
 
 afterEach(() => {
   for (const v of views) v.dispose();
@@ -211,7 +215,7 @@ describe("today view", () => {
     mk();
     await flush();
     btn("a").click();
-    expect(row("a").classList.contains("running")).toBe(true);
+    expect(isRunning("a")).toBe(true);
     expect(timeOf("a")).toBe("10:00");
     expect(wake).toEqual(["acquire"]);
     clock += 3 * MIN;
@@ -245,19 +249,20 @@ describe("today view", () => {
     btn("b").click();
     clock += 6 * MIN;
     tickFn!();
-    expect(timeOf("b")).toContain("time up");
+    expect(timeOf("b")).toBe("0:00");
+    expect(ofText()).toContain("time is up");
   });
 
-  it("horizontal swipe starts and finishes; vertical drag does nothing", async () => {
+  it("horizontal swipe starts; vertical drag does nothing; Finish completes", async () => {
     mk();
     await flush();
     swipe(row("a"), 20, 200);
-    expect(row("a").classList.contains("running")).toBe(false);
+    expect(isRunning("a")).toBe(false);
     swipe(row("a"), 120, 5);
-    expect(row("a").classList.contains("running")).toBe(true);
-    swipe(row("a"), 20, 200);
-    expect(row("a").classList.contains("running")).toBe(true);
-    swipe(row("a"), 120, 5);
+    expect(isRunning("a")).toBe(true);
+    // The running task leaves the list for the deck; Finish there completes it.
+    expect(row("a")).toBeNull();
+    btn("a").click();
     await flush();
     expect(calls).toEqual([["a", "2026-10-22"]]);
   });
@@ -267,8 +272,8 @@ describe("today view", () => {
     await flush();
     btn("a").click();
     btn("b").click();
-    expect(row("a").classList.contains("running")).toBe(false);
-    expect(row("b").classList.contains("running")).toBe(true);
+    expect(isRunning("a")).toBe(false);
+    expect(isRunning("b")).toBe(true);
     expect(calls).toEqual([]);
   });
 
@@ -303,7 +308,8 @@ describe("today view", () => {
   });
 
   describe("row state classes", () => {
-    const has = (id: string, c: string) => row(id).classList.contains(c);
+    const has = (id: string, c: string) =>
+      c === "running" ? isRunning(id) : c === "overtime" ? isRunning(id) && deck().classList.contains("overtime") : (row(id)?.classList.contains(c) ?? false);
     const overlay = () => document.querySelector(".focus, .focus-time");
     it("start: running only, no overlay; tapping the row opens nothing", async () => {
       mk();
@@ -312,8 +318,9 @@ describe("today view", () => {
       expect(has("a", "running")).toBe(true);
       expect(has("a", "overtime")).toBe(false);
       expect(overlay()).toBeNull();
-      (row("a").querySelector(".row-body") as HTMLElement).click();
+      (document.querySelector(".deck-task") as HTMLElement).click();
       expect(overlay()).toBeNull();
+      expect(row("a")).toBeNull();
       expect(has("a", "running")).toBe(true);
     });
     it("overtime on: running overtime with +m:ss past target", async () => {
@@ -337,7 +344,8 @@ describe("today view", () => {
       clock += 6 * MIN;
       tickFn!();
       expect(has("b", "overtime")).toBe(true);
-      expect(timeOf("b")).toContain("time up");
+      expect(timeOf("b")).toBe("0:00");
+      expect(ofText()).toContain("time is up");
     });
     it("finish clears both classes", async () => {
       mk();
@@ -531,11 +539,11 @@ describe("today layout", () => {
     tasks = [task("c", "Sight reading", 15, [1])];
     mk();
     await flush();
-    expect(document.querySelector(".empty-card:not([hidden])")?.textContent).toMatch(/No tasks due/);
+    expect(document.querySelector(".empty-note:not([hidden])")?.textContent).toMatch(/No tasks due/);
     tasks = [task("d", "Etudes", 20, "daily", "2026-10-22")];
     mk();
     await flush();
-    expect(document.querySelector(".todo .empty-card")?.textContent).toBe("All done for today");
+    expect(document.querySelector(".todo .empty-note")?.textContent).toBe("All done for today");
     // t017: every due task finished and no songs section is Day done.
     expect(document.querySelector(".summary")?.textContent).toBe("Day done");
   });
@@ -573,7 +581,7 @@ describe("Edit button", () => {
     mk();
     await flush();
     (row("a").querySelector(".row-body") as HTMLElement).click();
-    expect(row("a").classList.contains("running")).toBe(false);
+    expect(isRunning("a")).toBe(false);
     expect(document.querySelector(".sheet")).toBeNull();
   });
 });
@@ -614,20 +622,17 @@ describe("metronome on Today", () => {
   const play = () => document.querySelector(".metro-play") as HTMLButtonElement;
   const playing = () => play().getAttribute("aria-pressed") === "true";
 
-  it("renders in the header under the title and the task list stays visible collapsed and expanded", async () => {
+  it("sits in the practice deck under the header, always open; the task list stays visible", async () => {
     tempo = 140;
     mk();
     await flush();
-    const header = document.querySelector("header.large-header")!;
-    expect(header.querySelector(".metronome")).not.toBeNull();
-    expect(header.firstElementChild?.querySelector("h1")?.textContent).toBe("Today");
-    expect(document.querySelector(".metro-bpm")!.textContent).toBe("140 BPM");
-    const t = document.querySelector(".metro-toggle") as HTMLButtonElement;
-    for (let i = 0; i < 2; i++) {
-      expect(document.querySelector("ul.task-list li.task")).not.toBeNull();
-      expect(row("a").hidden).toBe(false);
-      t.click();
-    }
+    const d = deck();
+    expect(d.querySelector(".metronome")).not.toBeNull();
+    expect(document.querySelector("header.large-header")!.querySelector(".metronome")).toBeNull();
+    expect(d.previousElementSibling).toBe(document.querySelector("header.large-header"));
+    expect(document.querySelector(".metro-num")!.textContent).toBe("140");
+    expect(document.querySelector(".metro-toggle")).toBeNull();
+    expect(document.querySelector("ul.task-list li.task")).not.toBeNull();
     expect(document.querySelector(".metro-slider")).not.toBeNull();
   });
   it("timer start, finish and the Edit button leave the metronome alone, and the reverse", async () => {
@@ -653,10 +658,10 @@ describe("metronome on Today", () => {
     mk();
     await flush();
     btn("a").click();
-    expect(row("a").classList.contains("running")).toBe(true);
+    expect(isRunning("a")).toBe(true);
     play().click();
     play().click();
-    expect(row("a").classList.contains("running")).toBe(true);
+    expect(isRunning("a")).toBe(true);
     expect(calls).toEqual([]);
     expect(timeOf("a")).not.toBe("");
   });
@@ -694,14 +699,16 @@ describe("pause and resume", () => {
     clock += 3 * MIN;
     tickFn!();
     pauseBtn("a")!.click();
-    expect(timeOf("a")).toBe("Paused 7:00");
-    expect(row("a").classList.contains("paused")).toBe(true);
+    expect(timeOf("a")).toBe("7:00");
+    expect(ofText()).toContain("Paused");
+    expect(deck().classList.contains("paused")).toBe(true);
     expect(pauseBtn("a")!.getAttribute("aria-label")).toBe("Resume Scales");
     expect(tickFn).toBeNull();
     expect(tickCancelled).toBe(1);
     expect(wake).toEqual(["acquire", "release"]);
     clock += 30 * MIN;
-    expect(timeOf("a")).toBe("Paused 7:00");
+    expect(timeOf("a")).toBe("7:00");
+    expect(ofText()).toContain("Paused");
     expect(chimes).toBe(0);
   });
 
@@ -715,7 +722,7 @@ describe("pause and resume", () => {
     pauseBtn("a")!.click();
     expect(wake).toEqual(["acquire", "release", "acquire"]);
     expect(tickFn).not.toBeNull();
-    expect(row("a").classList.contains("paused")).toBe(false);
+    expect(deck().classList.contains("paused")).toBe(false);
     expect(timeOf("a")).toBe("7:00");
     expect(pauseBtn("a")!.getAttribute("aria-label")).toBe("Pause Scales");
     clock += MIN;
@@ -729,13 +736,14 @@ describe("pause and resume", () => {
     btn("b").click();
     clock += 5 * MIN + 65_000;
     tickFn!();
-    expect(row("b").classList.contains("overtime")).toBe(true);
-    pauseBtn("b")!.click();
-    expect(timeOf("b")).toBe("Paused +1:05");
-    expect(row("b").classList.contains("overtime")).toBe(false);
+    expect((isRunning("b") && deck().classList.contains("overtime"))).toBe(true);
     pauseBtn("b")!.click();
     expect(timeOf("b")).toBe("+1:05");
-    expect(row("b").classList.contains("overtime")).toBe(true);
+    expect(ofText()).toContain("Paused");
+    expect((isRunning("b") && deck().classList.contains("overtime"))).toBe(false);
+    pauseBtn("b")!.click();
+    expect(timeOf("b")).toBe("+1:05");
+    expect((isRunning("b") && deck().classList.contains("overtime"))).toBe(true);
   });
 
   it("focus stays on the pause button after pause and after resume", async () => {
@@ -766,7 +774,7 @@ describe("pause and resume", () => {
     expect(chimes).toBe(1);
   });
 
-  it("the act button and a swipe finish a paused task", async () => {
+  it("the deck Finish button finishes a paused task", async () => {
     mk();
     await flush();
     btn("a").click();
@@ -779,7 +787,7 @@ describe("pause and resume", () => {
 
     btn("b").click();
     pauseBtn("b")!.click();
-    swipe(row("b"), 120, 5);
+    btn("b").click();
     await flush();
     expect(calls).toEqual([["a", "2026-10-22"], ["b", "2026-10-22"]]);
     expect(row("b").classList.contains("done")).toBe(true);
@@ -791,9 +799,9 @@ describe("pause and resume", () => {
     btn("a").click();
     pauseBtn("a")!.click();
     btn("b").click();
-    expect(row("a").classList.contains("running")).toBe(false);
-    expect(row("b").classList.contains("running")).toBe(true);
-    expect(document.querySelectorAll("li.paused")).toHaveLength(0);
+    expect(isRunning("a")).toBe(false);
+    expect(isRunning("b")).toBe(true);
+    expect(deck().classList.contains("paused")).toBe(false);
     expect(tickFn).not.toBeNull();
   });
 
@@ -809,7 +817,8 @@ describe("pause and resume", () => {
     tickFn = null;
     mk(shared);
     await flush();
-    expect(timeOf("a")).toBe("Paused 9:00");
+    expect(timeOf("a")).toBe("9:00");
+    expect(ofText()).toContain("Paused");
     expect(tickFn).toBeNull();
     expect(wake).toEqual([]);
     pauseBtn("a")!.click();

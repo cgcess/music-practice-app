@@ -24,7 +24,7 @@ export interface ProgressInput {
 
 /**
  * Items done / items due, tasks and songs counted equally. An empty songs section adds 0.
- * Until the songs have loaded, Day done is capped at `partial` so a reload never flashes the bloom.
+ * Until the songs have loaded, Day done is capped at `partial` so a reload never flashes the Day done state.
  */
 export function dayProgress(i: ProgressInput): DayProgress {
   let done = 0;

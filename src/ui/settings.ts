@@ -166,7 +166,7 @@ export function settingsView(port: BackupPort, env: SettingsEnv = {}): { el: HTM
     h("header", { class: "large-header" }, h("h1", { class: "large-title" }, "Settings")),
     h(
       "div",
-      { class: "inset-list settings-list" },
+      { class: "settings-list" },
       h("div", { class: "settings-row" }, h("p", null, "Save all tasks, songs and settings to a file."), saveBtn),
       h("div", { class: "settings-row" }, h("p", null, "Replace everything on this device with a saved file."), loadLabel),
     ),

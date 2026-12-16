@@ -50,8 +50,6 @@ export interface TodayPort {
   /** Applies the scheduler and returns the previous record for Undo; rejects when already rated today. */
   rateTodaySong(id: string, rating: SongRating): Promise<SongSnapshot>;
   restoreTodaySong(snapshot: SongSnapshot): Promise<void>;
-  /** Strength buckets for the whole repertoire (read only). */
-  repertoireStrength(): Promise<StrengthCounts>;
 }
 
 /** Repertoire tab port (see src/app/repertoirePort.ts). */

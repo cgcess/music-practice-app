@@ -32,8 +32,12 @@ export interface MetronomeEnv {
   onVisible: (cb: (visible: boolean) => void) => () => void;
 }
 
+/** deck: big keys for the music stand; strip: one compact line between hairlines when nothing else is running. */
+export type MetronomeLayout = "deck" | "strip";
+
 export interface MetronomePanel {
   el: HTMLElement;
+  setLayout(layout: MetronomeLayout): void;
   playing(): boolean;
   bpm(): number;
   dispose(): void;
@@ -43,14 +47,20 @@ export interface MetronomePanel {
  * The metronome owns its own AudioContext, created and resumed inside the Play tap (iOS needs a gesture).
  * Going to the background stops it and closes the context; the user presses Play again (fresh gesture).
  */
-export function createMetronomePanel(opts: { port: Pick<TodayPort, "getTempo" | "setTempo">; env: MetronomeEnv }): MetronomePanel {
+export function createMetronomePanel(opts: {
+  port: Pick<TodayPort, "getTempo" | "setTempo">;
+  env: MetronomeEnv;
+  layout?: MetronomeLayout;
+  /** Called after play/stop changes, so the host can switch its layout. */
+  onChange?: () => void;
+}): MetronomePanel {
   const { port, env } = opts;
   const m = config.metronome;
   if (env.audioSession) env.audioSession.type = "playback";
 
   let bpm = m.defaultBpm;
   let touched = false;
-  let expanded = false;
+  let wasPlaying = false;
   let disposed = false;
   let ctx: MetronomeAudioContext | null = null;
   let sched: MetronomeScheduler | null = null;
@@ -80,11 +90,13 @@ export function createMetronomePanel(opts: { port: Pick<TodayPort, "getTempo" | 
     osc.stop(time + m.clickMs / 1000);
   };
 
-  const id = "metronome-controls";
-  const bpmEl = h("span", { class: "metro-bpm" });
-  const toggle = h("button", { type: "button", class: "metro-toggle", "aria-expanded": "false", "aria-controls": id, onClick: () => setExpanded(!expanded) }, h("span", null, "Metronome"), icon("chevron"));
+  const noteEl = h("span", { class: "metro-note", "aria-hidden": "true" }, "\u2669");
+  const eqEl = h("span", { class: "metro-eq", "aria-hidden": "true" }, "=");
+  const numEl = h("span", { class: "metro-num" });
+  const unitEl = h("span", { class: "sr-only" }, " BPM");
+  const bpmEl = h("span", { class: "metro-bpm" }, noteEl, eqEl, numEl, unitEl);
   const playBtn = h("button", { type: "button", class: "metro-play", onClick: () => (sched?.running() ? stop() : play()) });
-  const decBtn = h("button", { type: "button", class: "metro-step", "aria-label": "Decrease tempo", onClick: () => nudge(-m.step) }, "−");
+  const decBtn = h("button", { type: "button", class: "metro-step", "aria-label": "Decrease tempo", onClick: () => nudge(-m.step) }, "\u2212");
   const incBtn = h("button", { type: "button", class: "metro-step", "aria-label": "Increase tempo", onClick: () => nudge(m.step) }, "+");
   const slider = h("input", {
     type: "range",
@@ -97,11 +109,12 @@ export function createMetronomePanel(opts: { port: Pick<TodayPort, "getTempo" | 
     onChange: () => commit(),
   });
   const errorEl = h("p", { class: "metro-error", "aria-live": "assertive" });
-  const controls = h("div", { class: "metro-controls", id, role: "group", "aria-label": "Tempo controls", hidden: true }, decBtn, slider, incBtn);
-  const el = h("section", { class: "metronome", "aria-label": "Metronome" }, h("div", { class: "metro-bar" }, toggle, bpmEl, playBtn), controls, errorEl);
+  const tempoRow = h("div", { class: "metro-tempo", role: "group", "aria-label": "Tempo" }, decBtn, bpmEl, incBtn);
+  const playRow = h("div", { class: "metro-playrow" }, slider, playBtn);
+  const el = h("section", { class: "metronome", "aria-label": "Metronome", "data-layout": opts.layout ?? "deck" }, tempoRow, playRow, errorEl);
 
   const sync = () => {
-    bpmEl.textContent = `${bpm} BPM`;
+    numEl.textContent = String(bpm);
     slider.value = String(bpm);
     slider.setAttribute("aria-valuetext", `${bpm} BPM`);
     decBtn.disabled = bpm <= m.minBpm;
@@ -111,11 +124,10 @@ export function createMetronomePanel(opts: { port: Pick<TodayPort, "getTempo" | 
     playBtn.setAttribute("aria-pressed", String(on));
     playBtn.replaceChildren(icon(on ? "stop" : "play"));
     el.classList.toggle("playing", on);
-  };
-  const setExpanded = (v: boolean) => {
-    expanded = v;
-    controls.hidden = !v;
-    toggle.setAttribute("aria-expanded", String(v));
+    if (on !== wasPlaying) {
+      wasPlaying = on;
+      opts.onChange?.();
+    }
   };
   const setBpm = (n: number) => {
     touched = true;
@@ -178,6 +190,9 @@ export function createMetronomePanel(opts: { port: Pick<TodayPort, "getTempo" | 
 
   return {
     el,
+    setLayout: (layout) => {
+      el.dataset.layout = layout;
+    },
     playing: () => sched?.running() ?? false,
     bpm: () => bpm,
     dispose() {

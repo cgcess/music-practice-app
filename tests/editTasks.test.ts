@@ -61,7 +61,6 @@ function makePort(): TodayPort {
     getTimerPrefs: async () => ({ sound: true, vibrate: true, overtime: true }),
     getTempo: async () => 100,
     setTempo: async () => {},
-    repertoireStrength: async () => ({ well: 0, okay: 0, poorly: 0, fresh: 0 }),
     listTodaySongs: async () => ({ songsPerDay: 0, songs: [] }),
     rateTodaySong: async (id) => ({ id, title: "", dueDate: "2026-10-21", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
     restoreTodaySong: async () => {},
@@ -173,7 +172,7 @@ describe("edit page", () => {
     tasks = [];
     mountPage();
     await flush();
-    expect(document.querySelector(".empty-card")!.hasAttribute("hidden")).toBe(false);
+    expect(document.querySelector(".empty-note")!.hasAttribute("hidden")).toBe(false);
     expect(document.querySelector("ul.task-list")!.hasAttribute("hidden")).toBe(true);
   });
   it("has a Back link to Today", () => {
@@ -408,6 +407,7 @@ function mountApp() {
   return { timer, env };
 }
 const actBtn = (id: string) => row(id)!.querySelector("button.act") as HTMLButtonElement;
+const deckTime = (id: string) => document.querySelector(`.deck .time[data-id="${id}"]`)?.textContent;
 const mainText = () => document.querySelector("main")!.textContent!;
 
 describe("edit page in the app", () => {
@@ -458,11 +458,12 @@ describe("edit page in the app", () => {
     expect(s.taskId).toBe("a");
     expect(s.remainingMs).toBe(7 * MIN);
     expect(everyCalls).toBe(2);
-    expect(row("a")!.classList.contains("running")).toBe(true);
-    expect(row("a")!.querySelector(".time")!.textContent).toBe("7:00");
+    expect(document.querySelector('.deck[data-state="task"]')).not.toBeNull();
+    expect(row("a")).toBeNull(); // the running task lives in the deck
+    expect(deckTime("a")).toBe("7:00");
     clock += MIN;
     tickFn!();
-    expect(row("a")!.querySelector(".time")!.textContent).toBe("6:00");
+    expect(deckTime("a")).toBe("6:00");
   });
   it("editing minutes of the running task keeps it running with the original target", async () => {
     const { timer } = mountApp();
@@ -476,7 +477,7 @@ describe("edit page in the app", () => {
     expect(timer.controller.snapshot().phase).toBe("running");
     clock += 5 * MIN;
     tickFn!();
-    expect(row("a")!.querySelector(".time")!.textContent).toBe("5:00");
+    expect(deckTime("a")).toBe("5:00");
   });
   it("the wake lock is re-acquired on return and a chime after return reaches the new view", async () => {
     mountApp();
@@ -528,7 +529,7 @@ describe("edit page in the app", () => {
     expect(row("a")).not.toBeNull();
     expect(timer.controller.snapshot().phase).toBe("idle");
     await nav("#/today");
-    expect(row("a")!.classList.contains("running")).toBe(false);
+    expect(document.querySelector('.deck[data-state="task"]')).toBeNull();
   });
   it("leaving with the sheet open leaves no sheet and no live toast timer", async () => {
     mountApp();

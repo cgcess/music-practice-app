@@ -38,7 +38,6 @@ const emptyPort: TodayPort = {
   listTodaySongs: async () => ({ songsPerDay: config.songsPerDay, songs: [] }),
   rateTodaySong: async (id) => ({ id, title: "", dueDate: "1970-01-01", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
   restoreTodaySong: async () => {},
-  repertoireStrength: async () => ({ well: 0, okay: 0, poorly: 0, fresh: 0 }),
 };
 
 const emptyRepertoire: RepertoirePort = {
@@ -73,7 +72,7 @@ const titled = (title: string, body: string): HTMLElement =>
     "section",
     { class: "view" },
     h("header", { class: "large-header" }, h("h1", { class: "large-title" }, title)),
-    h("div", { class: "empty-card" }, body),
+    h("div", { class: "empty-note" }, body),
   );
 
 /** `tab: false` routes are reachable by link only and get no tab bar entry. */

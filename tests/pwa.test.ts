@@ -100,3 +100,16 @@ describe("requestPersistence", () => {
     ).toBe(false);
   });
 });
+
+describe("offline font (t029)", () => {
+  it("the precache glob includes woff2, and the bundled Newsreader files are imported by main.ts", async () => {
+    const { readFileSync } = await import("node:fs");
+    const cfg = readFileSync("vite.config.ts", "utf8");
+    const glob = /globPatterns:\s*\[\s*"([^"]+)"/.exec(cfg)![1]!;
+    expect(glob).toMatch(/\{[^}]*\bwoff2\b[^}]*\}/);
+    const main = readFileSync("src/main.ts", "utf8");
+    for (const w of ["300", "400", "500", "400-italic", "500-italic"]) expect(main).toContain(`@fontsource/newsreader/latin-${w}.css`);
+    expect(main).not.toMatch(/fonts\.googleapis|fonts\.gstatic/);
+    expect(readFileSync("index.html", "utf8")).not.toMatch(/fonts\.googleapis|fonts\.gstatic/);
+  });
+});

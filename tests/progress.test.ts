@@ -9,7 +9,7 @@ const base: ProgressInput = { tasks: [], songs: [], songsPerDay: 2, songsLoaded:
 const run = (p: Partial<ProgressInput>) => dayProgress({ ...base, ...p });
 
 describe("dayProgress", () => {
-  it("nothing due is rest with no bloom", () => {
+  it("nothing due is rest", () => {
     expect(run({})).toEqual({ done: 0, total: 0, fraction: 0, state: "rest" });
     expect(run({ songsPerDay: 0, songs: [song(false)] }).state).toBe("rest");
     expect(run({ tasks: [task(false, [1])] }).state).toBe("rest"); // not due on a Friday

@@ -30,8 +30,8 @@ export function editTasksView(env: EditTasksEnv): { el: HTMLElement; dispose: ()
       return () => clearTimeout(id);
     });
 
-  const list = h("ul", { class: "task-list inset-list" });
-  const empty = h("div", { class: "empty-card" }, "No tasks yet. Tap + to add one.");
+  const list = h("ul", { class: "task-list" });
+  const empty = h("div", { class: "empty-note" }, "No tasks yet. Tap + to add one.");
   const toast = h("div", { class: "toast", role: "status" });
   const addBtn = h("button", { type: "button", class: "add-btn", "aria-label": "Add task", onClick: () => form.open() }, icon("plus"));
   const back = h("a", { class: "back-link", href: "#/today", "aria-label": "Back to Today" }, "Today");

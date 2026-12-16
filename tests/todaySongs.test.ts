@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { formatSummary } from "../src/today/summary";
 import { config } from "../src/config";
-import type { SongRating, SongSnapshot, StrengthCounts, TodayPort, TodaySong } from "../src/ui/ports";
+import type { SongRating, SongSnapshot, TodayPort, TodaySong } from "../src/ui/ports";
 import { todayView, type TodayEnv } from "../src/ui/today";
 
 const flush = async () => {
@@ -18,8 +18,6 @@ let restored: SongSnapshot[];
 let rateError: Error | null;
 let songGate: Promise<void> | null = null;
 let songFail = false;
-const zero = (): StrengthCounts => ({ well: 0, okay: 0, poorly: 0, fresh: 0 });
-let strengthImpl: () => Promise<StrengthCounts> = async () => zero();
 let afterMs: number[];
 let toastFn: (() => void) | null;
 let views: { dispose: () => void }[] = [];
@@ -36,7 +34,6 @@ const port = (): TodayPort => ({
   },
   getTimerPrefs: async () => ({ sound: false, vibrate: false, overtime: true }),
   getTempo: async () => 100,
-  repertoireStrength: () => strengthImpl(),
   setTempo: async () => {},
   listTodaySongs: async () => {
     if (songGate) await songGate;
@@ -104,7 +101,6 @@ beforeEach(() => {
   rateError = null;
   songGate = null;
   songFail = false;
-  strengthImpl = async () => ({ well: 1, okay: 1, poorly: 0, fresh: 0 });
   afterMs = [];
   toastFn = null;
   tasks = [{ id: "t1", name: "Scales", minutes: 5, days: "daily", lastCompletedOn: null }];
@@ -264,8 +260,8 @@ describe("rating and undo", () => {
   });
   it("a rating toast replaces a pending task toast", async () => {
     await mount();
-    (document.querySelector("button.act") as HTMLButtonElement).click();
-    swipe(document.querySelector("li.task")!, 120);
+    (document.querySelector("li button.act") as HTMLButtonElement).click();
+    (document.querySelector(".deck button.act") as HTMLButtonElement).click(); // Finish
     await flush();
     expect(document.querySelector(".toast")!.textContent).toContain("Done");
     body("a").click();
@@ -333,7 +329,7 @@ describe("styles", () => {
     const css = readFileSync("src/ui/today.css", "utf8");
     const rule = /\.song button\.rate \{[^}]*\}/.exec(css)![0];
     expect(rule).toContain("min-width: 44px");
-    expect(rule).toContain("min-height: 44px");
+    expect(rule).toContain("height: 44px");
     await mount();
     for (const r of ["rough", "ok", "solid"]) expect(rateBtn("a", r).getAttribute("aria-label")).toMatch(/^Rate Autumn /);
   });
@@ -342,10 +338,12 @@ describe("styles", () => {
 const todayEl = () => document.querySelector(".today") as HTMLElement;
 const hasCls = (c: string) => todayEl().classList.contains(c);
 const summaryText = () => document.querySelector(".summary")!.textContent;
+/** Start button in the list. */
 const taskAct = (id = "t1") => document.querySelector(`li.task[data-id="${id}"] button.act`) as HTMLButtonElement;
+/** Starts the task, then presses Finish in the deck. */
 const finishTask = async (id = "t1") => {
   taskAct(id).click();
-  taskAct(id).click();
+  (document.querySelector(`.deck [data-act="${id}"]`) as HTMLButtonElement).click();
   await flush();
 };
 const rate = async (id: string, r = "ok") => {
@@ -356,7 +354,7 @@ const rate = async (id: string, r = "ok") => {
 const reduceMotion = () => vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q }));
 
 describe("today header progress (t017)", () => {
-  it("rest: nothing due keeps the pale state with no bloom", async () => {
+  it("rest: nothing due is the rest state", async () => {
     tasks = [];
     songs = [];
     spd = 0;
@@ -421,7 +419,7 @@ describe("today header progress (t017)", () => {
     await flush();
     expect(hasCls("state-daydone")).toBe(false);
   });
-  it("a fresh view over completed data is not Day done until the songs load, with no pulse", async () => {
+  it("a fresh view over completed data is not Day done until the songs load, and does not play the moment", async () => {
     tasks[0]!.lastCompletedOn = "2026-10-23";
     songs.forEach((x) => (x.ratedToday = true));
     let release!: () => void;
@@ -433,7 +431,7 @@ describe("today header progress (t017)", () => {
     await flush();
     expect(hasCls("state-daydone")).toBe(true);
     expect(summaryText()).toBe("Day done");
-    expect(hasCls("pulse-a") || hasCls("pulse-b")).toBe(false);
+    expect(hasCls("play-done")).toBe(false); // a plain load never plays the Day done moment
     expect(document.querySelector(".pop, .settle, .tick")).toBeNull();
   });
   it("a failed song load still resolves the cap", async () => {
@@ -442,84 +440,40 @@ describe("today header progress (t017)", () => {
     await mount();
     expect(hasCls("state-daydone")).toBe(true);
   });
-  it("first loaded paint is not animated; the first handler releases it", async () => {
+  it("Day done plays its moment only when the day completes while the view is open", async () => {
+    songs.forEach((x) => (x.ratedToday = true));
     await mount();
-    expect(hasCls("no-anim")).toBe(true);
+    expect(hasCls("play-done")).toBe(false);
     await finishTask();
-    expect(hasCls("no-anim")).toBe(false);
-  });
-  it("no-anim is removed before pulse is added (task finish and rating)", async () => {
-    await mount();
-    const log: string[] = [];
-    const cl = todayEl().classList;
-    const add = cl.add.bind(cl);
-    const remove = cl.remove.bind(cl);
-    cl.add = (...t: string[]) => (t.forEach((x) => log.push("+" + x)), add(...t));
-    cl.remove = (...t: string[]) => (t.forEach((x) => log.push("-" + x)), remove(...t));
-    await finishTask();
-    expect(log.indexOf("-no-anim")).toBeGreaterThanOrEqual(0);
-    expect(log.indexOf("-no-anim")).toBeLessThan(log.findIndex((x) => x.startsWith("+pulse-")));
-    todayEl().classList.add("no-anim");
-    log.length = 0;
-    await rate("a");
-    expect(log.indexOf("-no-anim")).toBeLessThan(log.findIndex((x) => x.startsWith("+pulse-")));
+    expect(hasCls("state-daydone")).toBe(true);
+    expect(hasCls("play-done")).toBe(true);
+    (document.querySelector(".toast button.undo") as HTMLButtonElement).click();
+    await flush();
+    expect(hasCls("play-done")).toBe(false);
   });
 });
 
-describe("per-item touch hooks (t017)", () => {
-  it("finishing a task pops the Done row status, ticks the number and pulses; a later render drops pop", async () => {
+describe("t017 touches are gone (t029)", () => {
+  it("finishing and rating add no pop, tick, settle, pulse or no-anim classes", async () => {
     await mount();
     await finishTask();
-    const status = document.querySelector("li.task.done .status")!;
-    expect(status.classList.contains("pop")).toBe(true);
-    expect(document.querySelector(".summary .n")!.classList.contains("tick")).toBe(true);
-    expect(hasCls("pulse-a") || hasCls("pulse-b")).toBe(true);
-    (document.querySelector(".group-toggle") as HTMLButtonElement).click(); // any render
-    expect(document.querySelector("li.task.done .status")!.classList.contains("pop")).toBe(false);
-  });
-  it("finishing by swipe pops too", async () => {
-    await mount();
-    const rowEl = document.querySelector('li.task[data-id="t1"]')!;
-    swipe(rowEl, 120, 5);
-    swipe(document.querySelector('li.task[data-id="t1"]')!, 120, 5);
-    await flush();
-    expect(document.querySelector("li.task.done .status")!.classList.contains("pop")).toBe(true);
-  });
-  it("rating pops the status, settles the row and pulses", async () => {
-    await mount();
     await rate("a");
-    expect(li("a").classList.contains("settle")).toBe(true);
-    expect(document.querySelector('li[data-song="a"] .status')!.classList.contains("pop")).toBe(true);
-    expect(hasCls("pulse-a")).toBe(true);
-    expect(li("b").classList.contains("settle")).toBe(false);
-    expect(todayEl().dataset.pulse).toBe("1");
+    expect(document.querySelector(".pop, .settle, .tick")).toBeNull();
+    expect(todayEl().className).not.toMatch(/pulse|no-anim/);
+    expect(document.querySelector(".hero")).toBeNull();
   });
-  it("pulse restarts by alternating class names, and survives a later render", async () => {
+  it("a finished row still enters the Done list unless motion is reduced", async () => {
     await mount();
-    await rate("a");
-    expect(hasCls("pulse-a")).toBe(true);
-    (document.querySelector(".group-toggle") as HTMLButtonElement).click(); // render between pulse and its next change
-    expect(hasCls("pulse-a")).toBe(true);
-    (document.querySelector(".group-toggle") as HTMLButtonElement).click();
-    await rate("b");
-    expect(hasCls("pulse-b")).toBe(true);
-    expect(hasCls("pulse-a")).toBe(false);
-    expect(todayEl().dataset.pulse).toBe("2");
+    await finishTask();
+    expect(document.querySelector("li.task.done.entering")).not.toBeNull();
   });
-  it("a second render has no pop or settle", async () => {
-    await mount();
-    await rate("a");
-    (document.querySelector(".group-toggle") as HTMLButtonElement).click();
-    expect(document.querySelector(".pop, .settle")).toBeNull();
-  });
-  it("adds none of the touch hooks under reduced motion", async () => {
+  it("adds no entering rows under reduced motion", async () => {
     reduceMotion();
     await mount();
     await finishTask();
     await rate("a");
     expect(document.querySelector(".pop, .settle, .tick, .entering")).toBeNull();
-    expect(hasCls("pulse-a") || hasCls("pulse-b")).toBe(false);
-    expect(hasCls("no-anim")).toBe(false);
+    expect(hasCls("play-done")).toBe(false);
   });
 });
 
@@ -571,67 +525,13 @@ describe("source hygiene (t017)", () => {
   });
 });
 
-const barLabel = () => document.querySelector('.today [role="img"]')?.getAttribute("aria-label");
-const bar = () => document.querySelector(".today .strength") as HTMLElement;
-
-describe("repertoire strength bar on Today", () => {
-  it("sits in the header after the summary, before the metronome, with the whole-repertoire label", async () => {
+describe("strength bar (t029)", () => {
+  it("is not on Today", async () => {
     await mount();
-    expect(bar().hidden).toBe(false);
-    expect(barLabel()).toBe("Repertoire: 1 well, 1 ok");
-    const header = document.querySelector(".today header")!;
-    const kids = [...header.children];
-    expect(kids.indexOf(bar())).toBe(kids.indexOf(header.querySelector(".summary")!) + 1);
-    expect(kids.indexOf(bar())).toBe(kids.length - 2); // the metronome panel is the last header child
-  });
-  it("is shown with songsPerDay = 0", async () => {
-    spd = 0;
-    songs = [];
-    await mount();
-    expect(section().hidden).toBe(true);
-    expect(bar().hidden).toBe(false);
-  });
-  it("is hidden with no songs, and before the first successful read", async () => {
-    strengthImpl = async () => zero();
-    await mount();
-    expect(bar().hidden).toBe(true);
-    views.pop()!.dispose();
-    strengthImpl = async () => {
-      throw new Error("nope");
-    };
-    await mount();
-    expect(bar().hidden).toBe(true);
-  });
-  it("has no animate class on first paint", async () => {
-    await mount();
-    expect(bar().classList.contains("animate")).toBe(false);
-  });
-  it("updates after rating and after Undo, animating from the handler", async () => {
-    await mount();
-    strengthImpl = async () => ({ well: 2, okay: 1, poorly: 0, fresh: 0 });
     body("a").click();
     rateBtn("a", "solid").click();
     await flush();
-    expect(barLabel()).toBe("Repertoire: 2 well, 1 ok");
-    expect(bar().classList.contains("animate")).toBe(true);
-    strengthImpl = async () => ({ well: 1, okay: 1, poorly: 1, fresh: 0 });
-    (document.querySelector(".toast button.undo") as HTMLButtonElement).click();
-    await flush();
-    expect(barLabel()).toBe("Repertoire: 1 well, 1 ok, 1 poorly");
-  });
-  it("an older response that resolves last never overwrites a newer one", async () => {
-    await mount();
-    let late!: (c: StrengthCounts) => void;
-    strengthImpl = () => new Promise((r) => (late = r));
-    body("a").click();
-    rateBtn("a", "solid").click();
-    await flush();
-    const resolveRate = late;
-    strengthImpl = async () => ({ well: 0, okay: 5, poorly: 0, fresh: 0 });
-    (document.querySelector(".toast button.undo") as HTMLButtonElement).click();
-    await flush();
-    resolveRate({ well: 9, okay: 0, poorly: 0, fresh: 0 });
-    await flush();
-    expect(barLabel()).toBe("Repertoire: 5 ok");
+    expect(document.querySelector(".today .strength")).toBeNull();
+    expect(document.querySelector(".today .strength-bar")).toBeNull();
   });
 });

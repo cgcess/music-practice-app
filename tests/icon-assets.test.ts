@@ -17,10 +17,13 @@ describe("icon assets", () => {
       expect(b[25]).toBe(2);
     });
   }
-  it("icon.svg has bg, art and the accent colour", () => {
+  it("icon.svg has bg and art, in ink, paper and green, and no longer purple (t029)", () => {
     const s = readFileSync("assets/icon.svg", "utf8");
     expect(s).toContain('id="bg"');
     expect(s).toContain('id="art"');
-    expect(s).toContain("#5856d6");
+    expect(s).not.toContain("#5856d6");
+    expect(s).toMatch(/id="bg"[^>]*fill="#1c2030"/);
+    expect(s).toMatch(/id="art" fill="#fdfdfc"/);
+    expect(s).toContain('stroke="#66d685"');
   });
 });
