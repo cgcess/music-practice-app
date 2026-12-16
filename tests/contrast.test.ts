@@ -151,6 +151,7 @@ describe.each(["light", "dark"] as const)("contrast (%s)", (theme) => {
     const footer = /\nfooter\s*\{([^}]*)\}/.exec(css)?.[1];
     expect(footer, "footer rule found").toBeDefined();
     expect(colorOf(footer!)).toBe("var(--label-2)");
+    check("label-2 footer on page", over(l2, page), page, 4.5);
     // Rated Today rows: the real rules, no fade, grey name and status on the card.
     const rated = rulesStartingWith(todayCss, ".song.rated");
     expect(rated.length, ".song.rated rules found").toBeGreaterThan(0);
