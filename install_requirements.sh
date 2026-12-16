@@ -16,3 +16,11 @@ if [ -f package-lock.json ]; then
 else
   npm install
 fi
+# Claude Code plugins used by the workflow (user scope; skipped when present)
+if command -v claude >/dev/null 2>&1; then
+  if claude plugin list 2>/dev/null | grep -q 'frontend-design@claude-plugins-official'; then
+    echo "frontend-design plugin already installed; skipping"
+  else
+    claude plugin install frontend-design@claude-plugins-official || echo "frontend-design plugin install failed (non-fatal)" >&2
+  fi
+fi
