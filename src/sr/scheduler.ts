@@ -111,8 +111,9 @@ export function dailySelection(songs: readonly Song[], today: string, songsPerDa
 }
 
 /**
- * Songs to pull ahead (set dueDate to today) so the selection reaches songsPerDay: the soonest-due future songs
- * when picksRated + due is short (extras never count). Songs created today are skipped unless nothing is a pick
+ * Songs to pull ahead (set dueDate to today) so the selection reaches songsPerDay when picksRated + due is short
+ * (extras never count): the least recently practised first (never rated, then oldest lastReviewed), ties by
+ * soonest dueDate. Soonest-due alone kept pulling the songs just rated early, which come back in ~3 days. Songs created today are skipped unless nothing is a pick
  * rated or due, so a song added after the day's selection is non-empty waits for a later day. A day with only
  * extras rated and nothing due counts as empty, so a song created today can be pulled forward then.
  */
@@ -124,6 +125,11 @@ export function planTopUp(songs: readonly Song[], today: string, songsPerDay: nu
   return songs
     .filter((s) => s.dueDate > today && s.lastReviewed !== today)
     .filter((s) => have === 0 || todayLocal(new Date(s.createdAt)) !== today)
-    .sort((a, b) => (a.dueDate !== b.dueDate ? (a.dueDate < b.dueDate ? -1 : 1) : byIdHash(a, b)))
+    .sort((a, b) => {
+      const la = a.lastReviewed ?? "";
+      const lb = b.lastReviewed ?? "";
+      if (la !== lb) return la < lb ? -1 : 1;
+      return a.dueDate !== b.dueDate ? (a.dueDate < b.dueDate ? -1 : 1) : byIdHash(a, b);
+    })
     .slice(0, need);
 }

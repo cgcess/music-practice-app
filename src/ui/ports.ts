@@ -91,7 +91,7 @@ export interface BulkAddResult {
   error?: string;
 }
 export interface RepertoirePort {
-  /** Weakest ease first, never-rated last; ties by due date, then title (case-insensitive), then id. */
+  /** Due soonest first; ties by title (case-insensitive), then id. */
   listSongs(): Promise<RepertoireRow[]>;
   /** Rates any song (an extra on Today when not already in today's selection); rejects "Already rated today". Returns the previous record for Undo. */
   rateSong(id: string, rating: SongRating): Promise<SongSnapshot>;

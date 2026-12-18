@@ -309,6 +309,32 @@ describe("planTopUp and cap rule (t014)", () => {
     expect(ids(planTopUp(songs, TODAY, 3))).toEqual(["b", "c"]);
     expect(ids(planTopUp(songs, TODAY, 1))).toEqual([]);
   });
+  it("pulls the least recently practised first (never rated, then oldest review), ties by soonest due", () => {
+    const songs = [
+      fut("recent", "2026-10-24", { lastReviewed: "2026-10-22" }),
+      fut("old", "2026-10-30", { lastReviewed: "2026-10-01" }),
+      fut("never", "2026-11-05"),
+      fut("old2", "2026-10-26", { lastReviewed: "2026-10-01" }),
+    ];
+    expect(ids(planTopUp(songs, TODAY, 3))).toEqual(["never", "old2", "old"]);
+  });
+  it("rotates through the whole repertoire instead of re-pulling the songs just rated early", () => {
+    let day = "2026-11-01";
+    let songs = Array.from({ length: 15 }, (_, i) =>
+      newSong({ id: `id-${i}`, title: `S${i}`, createdAt: "2026-10-01T10:00:00+00:00" }, "2026-10-01"),
+    );
+    const played = new Map<string, number>();
+    for (let d = 0; d < 30; d++) {
+      const pulled = new Set(planTopUp(songs, day, 3).map((s) => s.id));
+      songs = songs.map((s) => (pulled.has(s.id) ? { ...s, dueDate: day } : s));
+      const picks = new Set(dailySelection(songs, day, 3).map((s) => s.id));
+      songs = songs.map((s) => (picks.has(s.id) ? rateSong(s, d % 2 ? "ok" : "solid", day) : s));
+      for (const id of picks) played.set(id, (played.get(id) ?? 0) + 1);
+      day = addDays(day, 1);
+    }
+    expect(played.size).toBe(15);
+    expect(Math.max(...played.values())).toBeLessThanOrEqual(8);
+  });
   it("is a no-op when rated + due already fill songsPerDay, or songsPerDay is 0", () => {
     const songs = [fut("a", "2026-10-20"), fut("b", "2026-10-21"), fut("c", "2026-10-30")];
     expect(planTopUp(songs, TODAY, 2)).toEqual([]);

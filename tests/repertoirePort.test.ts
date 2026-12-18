@@ -309,19 +309,19 @@ describe("repertoirePort rating and order (t028)", () => {
   const old = (id: string, o = {}) => song({ id, lastReviewed: "2026-10-01", dueDate: "2026-10-10", intervalDays: 9, ...o });
   const fut = (id: string, o = {}) => song({ id, lastReviewed: "2026-10-20", dueDate: "2026-11-20", intervalDays: 31, ...o });
 
-  it("lists weakest first, never-rated last, with strength and ratedToday", async () => {
+  it("lists due soonest first whatever the strength, with strength and ratedToday", async () => {
     const { port } = await mk(
       0,
-      fut("w", { ease: 2.9 }),
-      fut("p", { ease: 1.5 }),
+      fut("w", { ease: 2.9, dueDate: "2026-11-02" }),
+      fut("p", { ease: 1.5, dueDate: "2026-11-20" }),
       fut("n", { ease: 1.3, lastReviewed: null, dueDate: "2026-10-25" }),
-      fut("o", { ease: 2.5, lastReviewed: DAY }),
+      fut("o", { ease: 2.5, lastReviewed: DAY, dueDate: "2026-11-10" }),
     );
     expect(await port.listSongs()).toEqual([
-      expect.objectContaining({ id: "p", strength: "poorly", ratedToday: false }),
-      expect.objectContaining({ id: "o", strength: "okay", ratedToday: true }),
-      expect.objectContaining({ id: "w", strength: "well", ratedToday: false }),
       expect.objectContaining({ id: "n", strength: "fresh", ratedToday: false }),
+      expect.objectContaining({ id: "w", strength: "well", ratedToday: false }),
+      expect.objectContaining({ id: "o", strength: "okay", ratedToday: true }),
+      expect.objectContaining({ id: "p", strength: "poorly", ratedToday: false }),
     ]);
   });
   it("a song outside the selection is rated as an extra; due picks all stay; result equals rateSong except extraOn", async () => {

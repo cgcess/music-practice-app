@@ -11,7 +11,7 @@ export interface TopUpResult {
 }
 
 /**
- * Daily top-up shared by the Today and Repertoire ports: pulls the soonest-due songs forward (dueDate = today)
+ * Daily top-up shared by the Today and Repertoire ports: pulls the least recently practised songs forward (dueDate = today)
  * so the selection reaches songsPerDay. Idempotent: pulled songs are due today, so a second call plans nothing.
  */
 export async function topUpToday(
