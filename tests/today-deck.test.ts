@@ -184,7 +184,7 @@ describe("header and Day done", () => {
       },
       restoreRatedSong: async () => {},
     };
-    const v = repertoireView(rport, { today: () => "2026-10-23", after: () => () => {} });
+    const v = repertoireView(rport, { after: () => () => {} });
     views.push(v);
     document.body.replaceChildren(v.el);
     await flush();

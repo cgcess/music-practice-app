@@ -47,7 +47,7 @@ const port = (): RepertoirePort => ({
   },
   restoreRatedSong: async (s) => void restored.push(s),
 });
-const env: RepertoireEnv = { today: () => "2026-10-23", after: (fn, ms) => ((toastFn = fn), afterMs.push(ms), () => {}) };
+const env: RepertoireEnv = { after: (fn, ms) => ((toastFn = fn), afterMs.push(ms), () => {}) };
 
 const mount = async () => {
   const v = repertoireView(port(), env);
@@ -64,7 +64,7 @@ const submit = async (form: Element | null) => {
   form!.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
   await flush();
 };
-const rows = () => [...document.querySelectorAll(".song")].map((r) => [r.querySelector(".name")!.textContent, r.querySelector(".played")!.textContent]);
+const rows = () => [...document.querySelectorAll(".song")].map((r) => r.querySelector(".name")!.textContent);
 
 beforeEach(() => {
   songs = [
@@ -90,23 +90,13 @@ afterEach(() => {
 });
 
 describe("repertoire view", () => {
-  it("renders queue order with Today and Up next labels and Played text", async () => {
+  it("renders queue order with only the title and strength dot: no labels, played text or due text", async () => {
     await mount();
-    expect(rows()).toEqual([
-      ["Autumn Leaves", "Played 10 days ago"],
-      ["Blue Bossa", "Played yesterday"],
-      ["Misty", "Not played yet"],
-    ]);
-    const tags = [...document.querySelectorAll(".song")].map((r) => r.querySelector(".tag")?.textContent ?? null);
-    expect(tags).toEqual(["Today", "Up next", null]);
-    expect(document.body.textContent).not.toMatch(/in \d+ days|overdue|due/i);
+    expect(rows()).toEqual(["Autumn Leaves", "Blue Bossa", "Misty"]);
+    expect(document.querySelector(".song .tag, .song .played")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Today|Up next|Played|Not played|in \d+ days|overdue|due/i);
   });
-  it("shows Played today for a song rated today", async () => {
-    songs[1] = { ...songs[1]!, lastReviewed: "2026-10-23", ratedToday: true };
-    await mount();
-    expect(rows()[1]).toEqual(["Blue Bossa", "Played today"]);
-  });
-  it("every unrated row, labelled or not, has a rate control that rates that song", async () => {
+  it("every unrated row has a rate control that rates that song", async () => {
     await mount();
     for (const id of ["a", "b", "c"]) expect(li(id).querySelector("button.rate-open")).not.toBeNull();
     await click(li("c").querySelector("button.rate-open"));
@@ -154,7 +144,7 @@ describe("repertoire view", () => {
     await submit(document.querySelector(".sheet form"));
     expect(document.querySelector(".toast")!.textContent).toBe("Added 1 before an error: disk full");
     expect(document.querySelector(".sheet")).toBeNull();
-    expect(rows().map((r) => r[0])).toContain("One");
+    expect(rows()).toContain("One");
   });
   it("the default (empty) port rejects deleteSong instead of faking a snapshot (t019)", async () => {
     await expect(defaultDeps.repertoire!.deleteSong("x")).rejects.toThrow("No repertoire port");
@@ -239,11 +229,11 @@ describe("repertoire dots and rating (t028)", () => {
     expect(document.querySelectorAll(".dot.hollow")).toHaveLength(1);
     expect(dot("a").getAttribute("aria-hidden")).toBe("true");
     const name = (id: string) => li(id).querySelector(".row-body")!.getAttribute("aria-label");
-    expect(name("a")).toBe("Autumn Leaves, poorly, Today, Played 10 days ago");
-    expect(name("b")).toBe("Blue Bossa, ok, Up next, Played yesterday");
-    expect(name("c")).toBe("Misty, well, Not played yet");
-    expect(name("n")).toBe("Newbie, new, Not played yet");
-    expect(rows()[0]).toEqual(["Autumn Leaves", "Played 10 days ago"]);
+    expect(name("a")).toBe("Autumn Leaves, poorly");
+    expect(name("b")).toBe("Blue Bossa, ok");
+    expect(name("c")).toBe("Misty, well");
+    expect(name("n")).toBe("Newbie, new");
+    expect(rows()[0]).toBe("Autumn Leaves");
   });
   it("swipe left reveals the rate buttons, swipe right closes", async () => {
     await mount();

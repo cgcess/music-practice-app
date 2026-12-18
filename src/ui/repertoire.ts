@@ -1,6 +1,4 @@
 import { config } from "../config";
-import { todayLocal } from "../dates";
-import { playedText } from "../sr/playedText";
 import { h } from "./h";
 import { icon } from "./icons";
 import type { RepertoirePort, RepertoireRow, SongItem, SongRating, SongSnapshot, StrengthKey } from "./ports";
@@ -9,14 +7,11 @@ import { openSheet, type Sheet } from "./sheet";
 import { createStrengthBar } from "./strengthBar";
 
 export interface RepertoireEnv {
-  /** Local date "YYYY-MM-DD". */
-  today: () => string;
   /** One-shot callback; returns cancel. */
   after: (fn: () => void, ms: number) => () => void;
 }
 
 export const defaultRepertoireEnv: RepertoireEnv = {
-  today: () => todayLocal(),
   after: (fn, ms) => {
     const id = setTimeout(fn, ms);
     return () => clearTimeout(id);
@@ -24,7 +19,6 @@ export const defaultRepertoireEnv: RepertoireEnv = {
 };
 
 /** Queue label shown on a row; "queue" rows have none. */
-const STATUS_LABEL: Record<RepertoireRow["status"], string> = { today: "Today", next: "Up next", queue: "" };
 
 /** Strength group as shown to the user (accessible name) and as the dot's class suffix. */
 const STRENGTH_WORD: Record<StrengthKey, string> = { poorly: "poorly", okay: "ok", well: "well", fresh: "new" };
@@ -92,23 +86,20 @@ export function repertoireView(
     renderStepper();
     empty.hidden = songs.length > 0;
     list.hidden = songs.length === 0;
-    const today = env.today();
     reveal.unbind();
-    list.replaceChildren(...songs.map((s) => makeRow(s, today)));
+    list.replaceChildren(...songs.map(makeRow));
   };
-  const makeRow = (s: RepertoireRow, today: string): HTMLElement => {
+  const makeRow = (s: RepertoireRow): HTMLElement => {
     const interactive = !s.ratedToday;
     const open = interactive && reveal.openId() === s.id;
     const word = STRENGTH_WORD[s.strength];
-    const played = playedText(s.lastReviewed, today);
-    const label = STATUS_LABEL[s.status];
     const dot = h("span", { class: `dot dot-${word}${s.strength === "fresh" ? " hollow" : ""}`, "aria-hidden": "true" });
     const body = h(
       "button",
       {
         type: "button",
         class: "row-body",
-        "aria-label": [s.title, word, label, played].filter(Boolean).join(", "),
+        "aria-label": `${s.title}, ${word}`,
         onClick: () => {
           const was = reveal.openId();
           if (was !== null) reveal.set(null);
@@ -117,8 +108,6 @@ export function repertoireView(
       },
       dot,
       h("span", { class: "name" }, s.title),
-      ...(label ? [h("span", { class: `tag tag-${s.status}` }, label)] : []),
-      h("span", { class: "played" }, played),
       h("span", { class: "chev" }, icon("chevron")),
     );
     const cls = "song" + (s.ratedToday ? " rated" : "") + (open ? " open" : "");
@@ -187,7 +176,7 @@ export function repertoireView(
       showToast(msg(e, "Could not save"));
     }
     renderStepper();
-    // The picks follow songsPerDay, so the Today and Up next labels change with it.
+    // The picks follow songsPerDay, so the queue order changes with it.
     await port.listSongs().then((rows) => {
       songs = rows;
       if (!disposed) render();

@@ -219,3 +219,6 @@ UI: Repertoire is the queue: today's picks ("Today"), then the next `songsPerDay
 Data: backup schema v4 -> v5 (`v4-to-v5.ts`: stability = intervalDays clamped, dueDate dropped, `pickedOn` null), fixture `v5-readiness.json`. On-device IndexedDB version 3 -> 4 uses one songs cursor for old versions 1..3 (`addExtraOn` only from 1, then `v4ToV5Song`).
 Tests: `readiness-sim.test.ts` (120 days, 15 songs, 3 a day: weak, all-rough and mixed runs), `picks.test.ts`, `playedText.test.ts`. Rejected: a Settings `todayPicks` array (a second record to keep in sync).
 Known: 5 tests in `tests/editTasks.test.ts` fail on a clean tree (they assume today is a Wednesday); not touched.
+
+## 2026-12-18 repertoire-rows: Repertoire rows show only the strength dot and title
+User request: the "Today"/"Up next" tags and "Played …" text cut off titles on the phone, so they are gone (replaces that part of t032). The list keeps t032's queue order. `playedText` and the view's `today` env option were removed as unused. The aria-label is now "title, strength".
