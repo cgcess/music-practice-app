@@ -156,7 +156,7 @@ afterEach(() => {
 
 function mountPage(timer?: SharedTimer) {
   const env = makeEnv(makePort(), timer ?? createSharedTimer(() => clock));
-  const v = editTasksView({ port: env.port, timer: env.timer, feedback, after: env.after });
+  const v = editTasksView({ port: env.port, timer: env.timer, feedback, after: env.after, now: () => clock });
   disposers.push(v.dispose);
   document.body.replaceChildren(v.el);
   return { v, env };
