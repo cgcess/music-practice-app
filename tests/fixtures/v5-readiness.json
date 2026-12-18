@@ -1,0 +1,51 @@
+{
+  "app": "music-practice",
+  "schemaVersion": 5,
+  "exportedAt": "2026-12-18T12:00:00-05:00",
+  "appVersion": "dev",
+  "data": {
+    "tasks": [],
+    "songs": [
+      {
+        "id": "77777777-7777-4777-8777-777777777777",
+        "title": "Gymnopedie No. 1",
+        "ease": 2.65,
+        "stability": 7.5,
+        "lastReviewed": "2026-12-18",
+        "extraOn": null,
+        "pickedOn": "2026-12-18",
+        "createdAt": "2026-11-01T09:00:00-05:00"
+      },
+      {
+        "id": "88888888-8888-4888-8888-888888888888",
+        "title": "Clair de Lune",
+        "ease": 2.3,
+        "stability": 3.25,
+        "lastReviewed": "2026-12-18",
+        "extraOn": "2026-12-18",
+        "pickedOn": "2026-12-17",
+        "createdAt": "2026-11-02T09:00:00-05:00"
+      },
+      {
+        "id": "99999999-9999-4999-8999-999999999999",
+        "title": "Nocturne Op. 9 No. 2",
+        "ease": 2.5,
+        "stability": 2,
+        "lastReviewed": null,
+        "extraOn": null,
+        "pickedOn": null,
+        "createdAt": "2026-12-18T08:00:00-05:00"
+      }
+    ],
+    "settings": {
+      "songsPerDay": 2,
+      "suggestionPeriod": "daily",
+      "timerSound": true,
+      "timerVibrate": true,
+      "timerOvertime": true,
+      "metronomeBpm": 100,
+      "metronomeBeats": 4,
+      "metronomePattern": [true, true, true, true]
+    }
+  }
+}

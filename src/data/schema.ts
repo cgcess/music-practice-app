@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { isLocalDate } from "../dates";
 
-export const schemaVersion = 4;
+export const schemaVersion = 5;
 
 export interface Task {
   id: string;
@@ -15,11 +15,13 @@ export interface Song {
   id: string;
   title: string;
   ease: number;
-  intervalDays: number;
-  dueDate: string;
+  /** Stability in days, 2 decimals, within config.sr.minStabilityDays..maxIntervalDays. */
+  stability: number;
   lastReviewed: string | null;
   /** Local date this song was last rated as an extra (not in that day's selection); null otherwise. Equals lastReviewed when set. */
   extraOn: string | null;
+  /** Local date this song was picked for; it is one of that day's frozen picks only when this is today. Never equals extraOn. */
+  pickedOn: string | null;
   createdAt: string;
 }
 export interface Settings {
@@ -117,28 +119,34 @@ export function validateTask(v: unknown): Task {
 
 export function validateSong(v: unknown): Song {
   const o = obj(v, "song");
-  exactKeys(o, ["id", "title", "ease", "intervalDays", "dueDate", "lastReviewed", "extraOn", "createdAt"], "song");
+  exactKeys(o, ["id", "title", "ease", "stability", "lastReviewed", "extraOn", "pickedOn", "createdAt"], "song");
   const ease = num(o.ease, "song.ease");
   if (ease < config.sr.easeMin || ease > config.sr.easeMax) {
     throw new ValidationError(`song.ease: must be within ${config.sr.easeMin}..${config.sr.easeMax}`);
   }
-  const dueDate = localDate(o.dueDate, "song.dueDate");
-  const lastReviewed = o.lastReviewed === null ? null : localDate(o.lastReviewed, "song.lastReviewed");
-  if (lastReviewed !== null && dueDate < lastReviewed) {
-    throw new ValidationError("song.dueDate: must be >= lastReviewed");
+  const stability = num(o.stability, "song.stability");
+  if (stability < config.sr.minStabilityDays || stability > config.sr.maxIntervalDays || Math.round(stability * 100) / 100 !== stability) {
+    throw new ValidationError(
+      `song.stability: must be within ${config.sr.minStabilityDays}..${config.sr.maxIntervalDays} with at most 2 decimals`,
+    );
   }
+  const lastReviewed = o.lastReviewed === null ? null : localDate(o.lastReviewed, "song.lastReviewed");
   const extraOn = o.extraOn === null ? null : localDate(o.extraOn, "song.extraOn");
   if (extraOn !== null && extraOn !== lastReviewed) {
     throw new ValidationError("song.extraOn: must be null or equal lastReviewed");
+  }
+  const pickedOn = o.pickedOn === null ? null : localDate(o.pickedOn, "song.pickedOn");
+  if (extraOn !== null && pickedOn === extraOn) {
+    throw new ValidationError("song.pickedOn: must differ from extraOn (a song is a pick or an extra, not both)");
   }
   return {
     id: str(o.id, "song.id", true),
     title: str(o.title, "song.title", true),
     ease,
-    intervalDays: int(o.intervalDays, "song.intervalDays", 1),
-    dueDate,
+    stability,
     lastReviewed,
     extraOn,
+    pickedOn,
     createdAt: timestamp(o.createdAt, "song.createdAt"),
   };
 }

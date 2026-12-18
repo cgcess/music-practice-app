@@ -27,6 +27,22 @@ describe("backup", () => {
     expect(typeof b.appVersion).toBe("string");
     expect(b.exportedAt).toMatch(/Z$/);
   });
+  it("imports a v4 backup through the migration path and exports v5", async () => {
+    const v4 = JSON.parse(readFileSync(join(__dirname, "fixtures", "v4-beats.json"), "utf8"));
+    expect(v4.schemaVersion).toBe(4);
+    await s.importBackup(JSON.stringify(v4));
+    const out = await s.exportBackup();
+    expect(out.schemaVersion).toBe(5);
+    expect(out.data.songs).toHaveLength(2);
+    for (const [i, x] of out.data.songs.entries()) {
+      expect(x).not.toHaveProperty("dueDate");
+      expect(x).not.toHaveProperty("intervalDays");
+      expect(x.pickedOn).toBeNull();
+      expect(x.stability).toBe(v4.data.songs[i].intervalDays);
+      expect(x.extraOn).toBe(v4.data.songs[i].extraOn);
+      expect(x.lastReviewed).toBe(v4.data.songs[i].lastReviewed);
+    }
+  });
   it("file name helper", () => {
     expect(backupFileName("2026-10-22")).toBe("music-practice-backup-2026-10-22.json");
   });

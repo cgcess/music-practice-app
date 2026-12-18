@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { makeRepertoirePort } from "../src/app/repertoirePort";
 import { config, getEffectiveConfig } from "../src/config";
 import { Store } from "../src/data/store";
-import { dueText } from "../src/sr/dueText";
-import { rateSong } from "../src/sr/scheduler";
+import { addDays } from "../src/dates";
+import { dailySelection, isEligible, rateSong } from "../src/sr/scheduler";
 import { makeTodayPort } from "../src/app/todayPort";
 import { settings, song } from "./helpers";
 
@@ -34,8 +34,7 @@ describe("repertoirePort", () => {
     const { port, store } = setup();
     await port.addSong("  Autumn Leaves  ");
     const [s] = await store.listSongs();
-    expect(s).toMatchObject({ id: "id-1", title: "Autumn Leaves", ease: 2.5, intervalDays: 1, lastReviewed: null, createdAt: "2026-10-23T12:00:00+00:00" });
-    expect(s!.dueDate >= "2026-10-23" && s!.dueDate <= "2026-10-30").toBe(true);
+    expect(s).toMatchObject({ id: "id-1", title: "Autumn Leaves", ease: 2.5, stability: 2, lastReviewed: null, extraOn: null, pickedOn: null, createdAt: "2026-10-23T12:00:00+00:00" });
     await expect(port.addSong("   ")).rejects.toThrow();
   });
 
@@ -68,14 +67,13 @@ describe("repertoirePort", () => {
     await expect(port.deleteSong("nope")).rejects.toThrow("Song not found");
   });
 
-  it("never-rated songs list by dueDate, then title case-insensitive, then id", async () => {
+  it("never-rated songs list oldest createdAt first, then by the id hash", async () => {
     const { port, store } = setup();
     await store.putSettings({ ...settings(), songsPerDay: 0 });
-    await store.putSong(song({ id: "3", title: "banana", dueDate: "2026-10-25", lastReviewed: null }));
-    await store.putSong(song({ id: "2", title: "Cherry", dueDate: "2026-10-24", lastReviewed: null }));
-    await store.putSong(song({ id: "1", title: "apple", dueDate: "2026-10-25", lastReviewed: null }));
-    await store.putSong(song({ id: "4", title: "Apple", dueDate: "2026-10-25", lastReviewed: null }));
-    expect((await port.listSongs()).map((s) => s.id)).toEqual(["2", "1", "4", "3"]);
+    await store.putSong(song({ id: "3", lastReviewed: null, createdAt: "2026-10-03T09:00:00-04:00" }));
+    await store.putSong(song({ id: "2", lastReviewed: null, createdAt: "2026-10-01T09:00:00-04:00" }));
+    await store.putSong(song({ id: "1", lastReviewed: null, createdAt: "2026-10-02T09:00:00-04:00" }));
+    expect((await port.listSongs()).map((s) => s.id)).toEqual(["2", "1", "3"]);
   });
 
   describe("songsPerDay", () => {
@@ -132,249 +130,236 @@ describe("repertoirePort bulk add partial failure (t019)", () => {
   });
 });
 
-describe("repertoirePort add-time due rule (t014)", () => {
-  it("first songsPerDay adds to an empty repertoire are due today; later ones are due tomorrow or later", async () => {
+const DAY = "2026-10-23";
+/** A song last rated `ago` days before DAY, stability 4 (never rated when `ago` is null). */
+const ago = (id: string, n: number | null, o: Partial<ReturnType<typeof song>> = {}) =>
+  song({ id, lastReviewed: n === null ? null : addDays(DAY, -n), stability: 4, ...o });
+
+describe("repertoirePort queue (t032)", () => {
+  const counting = (store: Store, opts: { failPut?: boolean; onList?: () => Promise<void> } = {}) => {
+    const c = { puts: 0 };
+    const wrapped = {
+      getSettings: () => store.getSettings(),
+      getSong: (id: string) => store.getSong(id),
+      listSongs: async () => {
+        const r = await store.listSongs();
+        await opts.onList?.();
+        return r;
+      },
+      putSong: async (s: Parameters<Store["putSong"]>[0]) => {
+        c.puts++;
+        if (opts.failPut) throw new Error("boom");
+        return store.putSong(s);
+      },
+    };
+    return { c, wrapped };
+  };
+  const seed = async (store: Store, spd = 2) => {
+    await store.putSettings({ ...settings(), songsPerDay: spd });
+    for (const x of [ago("a", 12), ago("b", 9), ago("c", 6), ago("d", 3), ago("hot", 1, { stability: 2 })]) await store.putSong(x);
+  };
+
+  it("lists today's picks first, then the rest by readiness, with status, last played and strength", async () => {
     const { port, store } = setup();
-    await port.setSongsPerDay(2);
-    await port.addSongs(["A", "B", "C", "D", "E"]);
-    const due = Object.fromEntries((await store.listSongs()).map((s) => [s.title, s.dueDate]));
-    expect(due.A).toBe("2026-10-23");
-    expect(due.B).toBe("2026-10-23");
-    for (const t of ["C", "D", "E"]) expect(due[t]! > "2026-10-23").toBe(true);
+    await seed(store);
+    const rows = await port.listSongs();
+    expect(rows.map((r) => `${r.id}:${r.status}`)).toEqual(["a:today", "b:today", "c:next", "d:next", "hot:queue"]);
+    expect(rows[0]).toMatchObject({ lastReviewed: addDays(DAY, -12), strength: "okay", ratedToday: false });
   });
-  it("single adds on an empty-start day are due today up to songsPerDay, then wait", async () => {
-    const { port, store } = setup();
-    await port.setSongsPerDay(2);
-    for (const t of ["A", "B", "C"]) await port.addSong(t);
-    const due = Object.fromEntries((await store.listSongs()).map((s) => [s.title, s.dueDate]));
-    expect(due.A).toBe("2026-10-23");
-    expect(due.B).toBe("2026-10-23");
-    expect(due.C! > "2026-10-23").toBe(true);
+  it("a second call makes no writes, and the first writes only the picks", async () => {
+    const { store } = setup();
+    await seed(store);
+    const { c, wrapped } = counting(store);
+    const port = makeRepertoirePort({ ...wrapped, deleteSong: (id: string) => store.deleteSong(id), putSettings: (x: Parameters<Store["putSettings"]>[0]) => store.putSettings(x) } as unknown as Store, deps());
+    await port.listSongs();
+    expect(c.puts).toBe(2);
+    await port.listSongs();
+    expect(c.puts).toBe(2);
   });
-  it("a song added to a non-empty repertoire is never due today", async () => {
+  it("a song already rated today is not re-picked", async () => {
     const { port, store } = setup();
-    await store.putSong(song({ id: "old", dueDate: "2026-11-30" }));
+    await store.putSettings({ ...settings(), songsPerDay: 1 });
+    await store.putSong(ago("r", 0));
+    await store.putSong(ago("f", 5));
+    const rows = await port.listSongs();
+    expect(rows.find((r) => r.id === "r")).toMatchObject({ status: "queue", ratedToday: true });
+    expect(rows.find((r) => r.id === "f")!.status).toBe("today");
+  });
+  it("songsPerDay 0 and an empty repertoire make no writes", async () => {
+    const a = setup();
+    await a.store.putSettings({ ...settings(), songsPerDay: 0 });
+    await a.store.putSong(ago("a", 5));
+    const ca = counting(a.store);
+    await makeRepertoirePort(ca.wrapped as unknown as Store, deps()).listSongs();
+    expect(ca.c.puts).toBe(0);
+    const b = setup();
+    const cb = counting(b.store);
+    expect(await makeRepertoirePort(cb.wrapped as unknown as Store, deps()).listSongs()).toEqual([]);
+    expect(cb.c.puts).toBe(0);
+  });
+  it("a failing write still returns the list without rejecting", async () => {
+    const { store } = setup();
+    await seed(store);
+    const { wrapped } = counting(store, { failPut: true });
+    const rows = await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
+    expect(rows.map((r) => r.id).sort()).toEqual(["a", "b", "c", "d", "hot"]);
+    expect(rows.some((r) => r.status === "today")).toBe(false);
+  });
+  it("a rename between the read and the write is not overwritten", async () => {
+    const { store } = setup();
+    await seed(store);
+    let done = false;
+    const { wrapped } = counting(store, {
+      onList: async () => {
+        if (done) return;
+        done = true;
+        await store.putSong({ ...(await store.getSong("b"))!, title: "Renamed" });
+      },
+    });
+    await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
+    const b = (await store.getSong("b"))!;
+    expect(b.title).toBe("Renamed");
+    expect(b.pickedOn).toBe(DAY);
+  });
+  it("a song rated between the read and the write is not picked", async () => {
+    const { store } = setup();
+    await seed(store);
+    let done = false;
+    const { wrapped } = counting(store, {
+      onList: async () => {
+        if (done) return;
+        done = true;
+        await store.putSong({ ...(await store.getSong("b"))!, lastReviewed: DAY, extraOn: DAY });
+      },
+    });
+    const rows = await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
+    expect((await store.getSong("b"))!.pickedOn).toBeNull();
+    expect(rows.find((r) => r.id === "b")!.ratedToday).toBe(true);
+  });
+  it("a song deleted between the read and the write is absent from the list", async () => {
+    const { store } = setup();
+    await seed(store);
+    let done = false;
+    const { wrapped } = counting(store, {
+      onList: async () => {
+        if (done) return;
+        done = true;
+        await store.deleteSong("b");
+      },
+    });
+    const rows = await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
+    expect(rows.map((r) => r.id)).not.toContain("b");
+    expect(await store.getSong("b")).toBeUndefined();
+  });
+  it("a new song ranks first and joins the picks only while there is room", async () => {
+    const { port, store } = setup();
+    await store.putSettings({ ...settings(), songsPerDay: 2 });
+    await store.putSong(ago("a", 9));
     await port.addSong("New");
-    const added = (await store.listSongs()).find((s) => s.title === "New")!;
-    expect(added.dueDate > "2026-10-23").toBe(true);
+    expect((await port.listSongs()).map((r) => `${r.title}:${r.status}`)).toEqual(["New:today", "Etude:today"]);
+    await port.addSong("Later");
+    const rows = await port.listSongs();
+    expect(rows.filter((r) => r.status === "today")).toHaveLength(2);
+    expect(rows.find((r) => r.title === "Later")!.status).toBe("next");
   });
-
-  describe("repertoire top-up (t016)", () => {
-    const DAY = "2026-10-23";
-    const fut = (id: string, dueDate: string, o = {}) => song({ id, dueDate, lastReviewed: null, ...o });
-    const counting = (store: Store, opts: { failPut?: boolean; onList?: () => Promise<void> } = {}) => {
-      const c = { puts: 0 };
-      const wrapped = {
-        getSettings: () => store.getSettings(),
-        getSong: (id: string) => store.getSong(id),
-        listSongs: async () => {
-          const r = await store.listSongs();
-          await opts.onList?.();
-          return r;
-        },
-        putSong: async (s: Parameters<Store["putSong"]>[0]) => {
-          c.puts++;
-          if (opts.failPut) throw new Error("boom");
-          return store.putSong(s);
-        },
-      };
-      return { c, wrapped };
-    };
-    const seed = async (store: Store, spd = 3) => {
-      await store.putSettings({ ...settings(), songsPerDay: spd });
-      await store.putSong(fut("a", DAY));
-      await store.putSong(fut("b", "2026-10-25"));
-      await store.putSong(fut("c", "2026-10-26"));
-      await store.putSong(fut("d", "2026-10-28"));
-    };
-
-    it("Repertoire-first: the two soonest read as today, the third keeps its date", async () => {
-      const { port, store } = setup();
-      await seed(store);
-      const listed = await port.listSongs();
-      const byId = new Map(listed.map((s) => [s.id, s.dueDate]));
-      expect(byId.get("b")).toBe(DAY);
-      expect(byId.get("c")).toBe(DAY);
-      expect(byId.get("d")).toBe("2026-10-28");
-      const stored = await store.listSongs();
-      expect(stored.find((s) => s.id === "b")!.dueDate).toBe(DAY);
-      expect(stored.find((s) => s.id === "c")!.dueDate).toBe(DAY);
-      expect(stored.find((s) => s.id === "d")!.dueDate).toBe("2026-10-28");
-      expect(dueText(byId.get("b")!, DAY)).toBe("today");
-    });
-
-    it("second call makes no writes", async () => {
-      const { store } = setup();
-      await seed(store);
-      const { c, wrapped } = counting(store);
-      const port = makeRepertoirePort({ ...store, ...wrapped, deleteSong: (id: string) => store.deleteSong(id), putSettings: (x: Parameters<Store["putSettings"]>[0]) => store.putSettings(x) } as unknown as Store, deps());
-      await port.listSongs();
-      expect(c.puts).toBe(2);
-      await port.listSongs();
-      expect(c.puts).toBe(2);
-    });
-
-    it("a song already rated today is kept and not re-pulled", async () => {
-      const { port, store } = setup();
-      await store.putSettings({ ...settings(), songsPerDay: 1 });
-      await store.putSong(song({ id: "r", lastReviewed: DAY, dueDate: "2026-10-30" }));
-      await store.putSong(fut("f", "2026-10-25"));
-      const listed = await port.listSongs();
-      expect(listed.find((s) => s.id === "r")!.dueDate).toBe("2026-10-30");
-      expect(listed.find((s) => s.id === "f")!.dueDate).toBe("2026-10-25");
-    });
-
-    it("songsPerDay 0 and an empty repertoire make no writes", async () => {
-      const a = setup();
-      await a.store.putSettings({ ...settings(), songsPerDay: 0 });
-      await a.store.putSong(fut("a", "2026-10-30"));
-      const ca = counting(a.store);
-      await makeRepertoirePort(ca.wrapped as unknown as Store, deps()).listSongs();
-      expect(ca.c.puts).toBe(0);
-      const b = setup();
-      const cb = counting(b.store);
-      expect(await makeRepertoirePort(cb.wrapped as unknown as Store, deps()).listSongs()).toEqual([]);
-      expect(cb.c.puts).toBe(0);
-    });
-
-    it("a failing write still returns the list without rejecting", async () => {
-      const { store } = setup();
-      await seed(store);
-      const { wrapped } = counting(store, { failPut: true });
-      const listed = await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
-      expect(listed.map((s) => s.id).sort()).toEqual(["a", "b", "c", "d"]);
-      expect(listed.find((s) => s.id === "b")!.dueDate).toBe("2026-10-25");
-    });
-
-    it("a rename between the read and the write is not overwritten", async () => {
-      const { store } = setup();
-      await seed(store);
-      let done = false;
-      const { wrapped } = counting(store, {
-        onList: async () => {
-          if (done) return;
-          done = true;
-          await store.putSong({ ...(await store.getSong("b"))!, title: "Renamed" });
-        },
-      });
-      await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
-      const b = (await store.getSong("b"))!;
-      expect(b.title).toBe("Renamed");
-      expect(b.dueDate).toBe(DAY);
-    });
-
-    it("a song rated between the read and the write is not pulled", async () => {
-      const { store } = setup();
-      await seed(store);
-      let done = false;
-      const { wrapped } = counting(store, {
-        onList: async () => {
-          if (done) return;
-          done = true;
-          await store.putSong({ ...(await store.getSong("b"))!, lastReviewed: DAY, dueDate: "2026-10-30" });
-        },
-      });
-      const listed = await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
-      expect((await store.getSong("b"))!.dueDate).toBe("2026-10-30");
-      // The list shows the fresh record, not the stale pulled-ahead guess.
-      expect(listed.find((s) => s.id === "b")!.dueDate).toBe("2026-10-30");
-    });
-
-    it("a song deleted between the read and the write is absent from the list", async () => {
-      const { store } = setup();
-      await seed(store);
-      let done = false;
-      const { wrapped } = counting(store, {
-        onList: async () => {
-          if (done) return;
-          done = true;
-          await store.deleteSong("b");
-        },
-      });
-      const listed = await makeRepertoirePort(wrapped as unknown as Store, deps()).listSongs();
-      expect(listed.map((s) => s.id)).not.toContain("b");
-      expect(await store.getSong("b")).toBeUndefined();
-    });
+  it("changing songsPerDay re-labels the queue on the next list", async () => {
+    const { port, store } = setup();
+    await seed(store, 2);
+    await port.listSongs();
+    await port.setSongsPerDay(3);
+    expect((await port.listSongs()).filter((r) => r.status === "today").map((r) => r.id).sort()).toEqual(["a", "b", "c"]);
+    await port.setSongsPerDay(1);
+    expect((await port.listSongs()).filter((r) => r.status === "today").map((r) => r.id)).toEqual(["a"]);
   });
 });
 
-describe("repertoirePort rating and order (t028)", () => {
-  const DAY = "2026-10-23";
+describe("repertoirePort rating (t028, t032)", () => {
   const mk = async (spd: number, ...songs: ReturnType<typeof song>[]) => {
     const { store, port } = setup();
     await store.putSettings({ ...settings(), songsPerDay: spd });
     for (const s of songs) await store.putSong(s);
     return { store, port, today: makeTodayPort(store, deps()) };
   };
-  const old = (id: string, o = {}) => song({ id, lastReviewed: "2026-10-01", dueDate: "2026-10-10", intervalDays: 9, ...o });
-  const fut = (id: string, o = {}) => song({ id, lastReviewed: "2026-10-20", dueDate: "2026-11-20", intervalDays: 31, ...o });
+  const picked = async (store: Store) => (await store.listSongs()).filter((s) => s.pickedOn === DAY).map((s) => s.id).sort();
 
-  it("lists due soonest first whatever the strength, with strength and ratedToday", async () => {
-    const { port } = await mk(
-      0,
-      fut("w", { ease: 2.9, dueDate: "2026-11-02" }),
-      fut("p", { ease: 1.5, dueDate: "2026-11-20" }),
-      fut("n", { ease: 1.3, lastReviewed: null, dueDate: "2026-10-25" }),
-      fut("o", { ease: 2.5, lastReviewed: DAY, dueDate: "2026-11-10" }),
-    );
-    expect(await port.listSongs()).toEqual([
-      expect.objectContaining({ id: "n", strength: "fresh", ratedToday: false }),
-      expect.objectContaining({ id: "w", strength: "well", ratedToday: false }),
-      expect.objectContaining({ id: "o", strength: "okay", ratedToday: true }),
-      expect.objectContaining({ id: "p", strength: "poorly", ratedToday: false }),
-    ]);
-  });
-  it("a song outside the selection is rated as an extra; due picks all stay; result equals rateSong except extraOn", async () => {
-    const { store, port, today } = await mk(2, old("a"), old("b"), fut("x"));
-    const picks = (await today.listTodaySongs()).songs.map((s) => s.id).sort();
-    expect(picks).toEqual(["a", "b"]);
+  it("rates a non-pick from Repertoire as an extra", async () => {
+    const { store, port, today } = await mk(2, ago("a", 12), ago("b", 10), ago("x", 5));
+    await today.listTodaySongs();
+    const picksBefore = await picked(store);
+    const others = (await store.listSongs()).filter((s) => s.id !== "x");
+    expect(picksBefore).toEqual(["a", "b"]);
     const before = (await store.getSong("x"))!;
-    const snap = await port.rateSong("x", "ok");
-    expect(snap).toEqual(before);
+    expect(await port.rateSong("x", "ok")).toEqual(before);
     const after = (await store.getSong("x"))!;
     expect(after).toEqual({ ...rateSong(before, "ok", DAY), extraOn: DAY });
-    const sel = await today.listTodaySongs();
-    expect(sel.songs.map((s) => s.id).sort()).toEqual(["a", "b", "x"]);
-    expect(sel.songs.find((s) => s.id === "x")!.ratedToday).toBe(true);
+    expect(after.pickedOn).toBeNull();
+    expect(after.stability).toBe(rateSong(before, "ok", DAY).stability);
+    // Cooldown: out tomorrow, back the day after.
+    expect(isEligible(after, addDays(DAY, 1))).toBe(false);
+    expect(isEligible(after, addDays(DAY, 2))).toBe(true);
+    // No slot used, no pick changed.
+    expect(await picked(store)).toEqual(picksBefore);
+    expect((await store.listSongs()).filter((s) => s.id !== "x")).toEqual(others);
+    expect(dailySelection(await store.listSongs(), DAY).map((s) => s.id).sort()).toEqual(["a", "b", "x"]);
+    expect((await today.listTodaySongs()).songs.find((s) => s.id === "x")!.ratedToday).toBe(true);
+    // A pick can still be rated and the pick count stays songsPerDay.
+    await port.rateSong("a", "ok");
+    expect(await picked(store)).toEqual(picksBefore);
+    // Tomorrow the extra is on cooldown.
+    const next = makeTodayPort(store, { ...deps(), today: () => addDays(DAY, 1) });
+    expect((await next.listTodaySongs()).songs.map((s) => s.id)).not.toContain("x");
   });
-  it("a due pick rated from Repertoire is a pick, not an extra", async () => {
-    const { store, port } = await mk(2, old("a"), old("b"), fut("x"));
+  it("rates a pick from Repertoire as that pick", async () => {
+    const { store, port, today } = await mk(2, ago("a", 12), ago("b", 10), ago("x", 5));
+    await today.listTodaySongs();
     await port.rateSong("a", "solid");
-    expect((await store.getSong("a"))!.extraOn).toBeNull();
+    const a = (await store.getSong("a"))!;
+    expect(a).toMatchObject({ extraOn: null, pickedOn: DAY, lastReviewed: DAY });
+    expect(await picked(store)).toEqual(["a", "b"]);
+    expect(dailySelection(await store.listSongs(), DAY).filter((s) => s.id === "a")).toHaveLength(1);
+    expect((await today.listTodaySongs()).songs).toHaveLength(2);
   });
-  it("a song pulled ahead by the top-up in the same call is a pick", async () => {
-    const { store, port } = await mk(1, fut("f", { dueDate: "2026-10-25" }));
-    await port.rateSong("f", "ok");
-    expect((await store.getSong("f"))!.extraOn).toBeNull();
+  it("rating from Repertoire survives reload and tab switch", async () => {
+    const { store, port, today } = await mk(2, ago("a", 12), ago("b", 10), ago("x", 5));
+    await today.listTodaySongs();
+    await port.rateSong("a", "ok");
+    await port.rateSong("x", "ok");
+    const sel = dailySelection(await store.listSongs(), DAY).map((s) => s.id);
+    const rows = await port.listSongs();
+    const again = makeRepertoirePort(store, deps());
+    const todayAgain = makeTodayPort(store, deps());
+    expect((await todayAgain.listTodaySongs()).songs.map((s) => s.id)).toEqual(sel);
+    expect((await again.listSongs()).map((r) => `${r.id}:${r.status}`)).toEqual(rows.map((r) => `${r.id}:${r.status}`));
+    expect(await picked(store)).toEqual(["a", "b"]);
   });
   it("a stale extraOn on the old record never carries forward to a pick", async () => {
-    const { store, port } = await mk(1, old("a", { lastReviewed: "2026-10-10", extraOn: "2026-10-10", dueDate: "2026-10-10" }));
+    const { store, port } = await mk(1, ago("a", 12, { extraOn: addDays(DAY, -12) }));
     await port.rateSong("a", "ok");
-    expect((await store.getSong("a"))!.extraOn).toBeNull();
+    expect((await store.getSong("a"))).toMatchObject({ extraOn: null, pickedOn: DAY });
   });
-  it("Today rating also tops up first and flags nothing for a pick", async () => {
-    const { store, today } = await mk(1, fut("f", { dueDate: "2026-10-25" }));
+  it("Today rating flags nothing for a pick", async () => {
+    const { store, today } = await mk(1, ago("f", 5));
     await today.rateTodaySong("f", "ok");
     expect((await store.getSong("f"))!.extraOn).toBeNull();
   });
   it("a second same-day rating rejects and changes nothing", async () => {
-    const { store, port } = await mk(0, fut("x"));
+    const { store, port } = await mk(0, ago("x", 5));
     await port.rateSong("x", "ok");
     const rated = (await store.getSong("x"))!;
     await expect(port.rateSong("x", "rough")).rejects.toThrow("Already rated today");
     expect(await store.getSong("x")).toEqual(rated);
     await expect(port.rateSong("nope", "ok")).rejects.toThrow("Song not found");
   });
-  it("undo restores the previous record including extraOn", async () => {
-    const { store, port } = await mk(0, fut("x"));
+  it("undo restores the previous record including extraOn and pickedOn", async () => {
+    const { store, port } = await mk(0, ago("x", 5));
     const snap = await port.rateSong("x", "ok");
     expect((await store.getSong("x"))!.extraOn).toBe(DAY);
     await port.restoreRatedSong(snap);
     expect(await store.getSong("x")).toEqual(snap);
-    expect(snap.extraOn).toBeNull();
+    expect(snap).toMatchObject({ extraOn: null, pickedOn: null });
   });
   it("songsPerDay 0: an extra is listed on Today, ratedToday", async () => {
-    const { port, today } = await mk(0, old("a"), fut("x"));
+    const { port, today } = await mk(0, ago("a", 9), ago("x", 5));
     await port.rateSong("x", "ok");
     expect((await today.listTodaySongs()).songs).toEqual([{ id: "x", title: "Etude", ratedToday: true }]);
   });

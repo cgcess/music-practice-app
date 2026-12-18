@@ -22,6 +22,12 @@ describe("fixtures", () => {
     expect(st.metronomeBeats).toBe(4);
     expect(st.metronomePattern).toEqual([false, true, false, true]);
   });
+  it("has a v5 fixture with a pick, an extra and a never-rated song", () => {
+    const songs = JSON.parse(readFileSync(join(dir, "v5-readiness.json"), "utf8")).data.songs;
+    expect(songs.some((x: { pickedOn: string | null }) => x.pickedOn !== null)).toBe(true);
+    expect(songs.some((x: { extraOn: string | null }) => x.extraOn !== null)).toBe(true);
+    expect(songs.some((x: { lastReviewed: string | null }) => x.lastReviewed === null)).toBe(true);
+  });
   it.each(files)("%s validates and migrates to current", async (f) => {
     const text = readFileSync(join(dir, f), "utf8");
     const s = new Store(`fixture-${f}`);
@@ -35,9 +41,17 @@ describe("fixtures", () => {
       expected.songs = expected.songs.map((x: object) => ({ ...x, extraOn: null }));
     }
     // v1..v3 fixtures predate the beat pattern: the v3 -> v4 migration sets 4 beats, all on.
-    if (!f.startsWith("v4-") && expected.settings) {
+    if (!f.startsWith("v4-") && !f.startsWith("v5-") && expected.settings) {
       expected.settings.metronomeBeats = 4;
       expected.settings.metronomePattern = [true, true, true, true];
+    }
+    // Fixtures before v5 hold intervalDays/dueDate: the v4 -> v5 migration swaps them for a clamped stability and pickedOn null.
+    if (!f.startsWith("v5-")) {
+      expected.songs = expected.songs.map(({ intervalDays, dueDate: _d, ...x }: { intervalDays: number; dueDate: string }) => ({
+        ...x,
+        stability: Math.min(90, Math.max(2, intervalDays)),
+        pickedOn: null,
+      }));
     }
     expect(out.data).toEqual(expected);
     await s.close();

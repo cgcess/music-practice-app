@@ -9,7 +9,9 @@
 .repertoire [hidden] { display: none; }
 .song .row-body { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 64px; padding: var(--space-2) 0; border: 0; background: var(--bg); color: var(--label); font: inherit; text-align: left; }
 .song .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-serif); font-size: var(--fs-row); }
-.song .due { color: var(--label-2); font-size: var(--fs-small); white-space: nowrap; }
+.song .played { color: var(--label-2); font-size: var(--fs-small); white-space: nowrap; }
+.song .tag { flex: none; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--fs-small); white-space: nowrap; color: var(--label-2); box-shadow: inset 0 0 0 1px var(--label-2); }
+.song .tag-today { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .song .chev { display: grid; color: var(--label-2); }
 .song .chev svg { width: 14px; height: 14px; }
 .song .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }

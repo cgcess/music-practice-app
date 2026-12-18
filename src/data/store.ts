@@ -1,6 +1,7 @@
 import { migrate } from "./migrate";
 import { addExtraOn } from "./migrations/v2-to-v3";
 import { addBeatPattern } from "./migrations/v3-to-v4";
+import { v4ToV5Song } from "./migrations/v4-to-v5";
 import {
   schemaVersion,
   validateSettings,
@@ -15,8 +16,8 @@ import {
 
 export const DEFAULT_DB = "music-practice";
 const SETTINGS_KEY = "settings";
-/** IndexedDB version; independent of schemaVersion. 1 = shipped stores, 2 = songs gain extraOn, 3 = settings gain the beat pattern. */
-const IDB_VERSION = 3;
+/** IndexedDB version; independent of schemaVersion. 1 = shipped stores, 2 = songs gain extraOn, 3 = settings gain the beat pattern, 4 = songs trade intervalDays/dueDate for stability and gain pickedOn. */
+const IDB_VERSION = 4;
 
 export interface BackupData {
   tasks: Task[];
@@ -64,13 +65,15 @@ export class Store {
           db.createObjectStore("tasks", { keyPath: "id" });
           db.createObjectStore("songs", { keyPath: "id" });
           db.createObjectStore("settings");
-        } else if (ev.oldVersion === 1) {
-          // Songs on the device are v2-shaped: add extraOn: null inside the versionchange transaction.
+        } else if (ev.oldVersion < 4) {
+          // One cursor over the songs (oldVersion 1..3), all inside the versionchange transaction. Version 1 songs are
+          // v2-shaped and first gain extraOn: null; every song then moves to the readiness fields.
           const cur = r.transaction!.objectStore("songs").openCursor();
           cur.onsuccess = () => {
             const c = cur.result;
             if (!c) return;
-            c.update(addExtraOn(c.value as object));
+            const v = ev.oldVersion === 1 ? addExtraOn(c.value as object) : (c.value as object);
+            c.update(v4ToV5Song(v));
             c.continue();
           };
         }

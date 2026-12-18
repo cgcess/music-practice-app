@@ -1,12 +1,36 @@
 import type { Song } from "../data/schema";
+import { config } from "../config";
+import { byReadiness, dailySelection, isEligible } from "./scheduler";
 
-type Orderable = Pick<Song, "id" | "title" | "dueDate">;
+/** "today": one of today's picks. "next": among the next `perDay` songs in line. "queue": the rest (cooldown songs included). */
+export type QueueStatus = "today" | "next" | "queue";
+export interface QueueEntry<T extends Song = Song> {
+  song: T;
+  status: QueueStatus;
+}
 
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
-/** Repertoire list order: due soonest first, then lowercase title, then id (a stable last tiebreak). */
-export function repertoireOrder<T extends Orderable>(songs: readonly T[]): T[] {
-  return [...songs].sort(
-    (a, b) => cmp(a.dueDate, b.dueDate) || cmp(a.title.toLowerCase(), b.title.toLowerCase()) || cmp(a.id, b.id),
-  );
+/**
+ * Repertoire list order: today's picks first (in the order Today shows them), then every other song by readiness.
+ * The first `perDay` eligible non-picks are "next"; songs on cooldown sort by readiness but are never marked.
+ */
+export function queueOrder(
+  songs: readonly Song[],
+  today: string,
+  perDay: number,
+  sr: typeof config.sr = config.sr,
+): QueueEntry[] {
+  const picks = dailySelection(songs, today).filter((s) => s.pickedOn === today);
+  const pickIds = new Set(picks.map((s) => s.id));
+  const rest = songs.filter((s) => !pickIds.has(s.id)).sort(byReadiness(today));
+  let next = Math.max(0, perDay);
+  return [
+    ...picks.map((song) => ({ song, status: "today" as const })),
+    ...rest.map((song) => {
+      if (next > 0 && isEligible(song, today, sr)) {
+        next--;
+        return { song, status: "next" as const };
+      }
+      return { song, status: "queue" as const };
+    }),
+  ];
 }

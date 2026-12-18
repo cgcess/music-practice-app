@@ -40,7 +40,7 @@ const emptyPort: TodayPort = {
   getPattern: async () => ({ beats: config.metronome.defaultBeats, pattern: Array(config.metronome.defaultBeats).fill(true) }),
   setPattern: async () => {},
   listTodaySongs: async () => ({ songsPerDay: config.songsPerDay, songs: [] }),
-  rateTodaySong: async (id) => ({ id, title: "", dueDate: "1970-01-01", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
+  rateTodaySong: async (id) => ({ id, title: "", ease: 2.5, stability: 2, lastReviewed: null, extraOn: null, pickedOn: null, createdAt: "" }),
   restoreTodaySong: async () => {},
 };
 

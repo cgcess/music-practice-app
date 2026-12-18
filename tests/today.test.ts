@@ -48,7 +48,7 @@ const task = (id: string, name: string, minutes: number, days: TaskItem["days"] 
 type SongState = { songsPerDay: number; songs: { id: string; title: string; ratedToday: boolean }[] };
 let songStateValue: SongState = { songsPerDay: 0, songs: [] };
 const songState = async (): Promise<SongState> => songStateValue;
-const rateStub = async (id: string, _r: string) => ({ id, title: "", dueDate: "2026-10-23", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" });
+const rateStub = async (id: string, _r: string) => ({ id, title: "", ease: 2.5, stability: 2, lastReviewed: null, extraOn: null, pickedOn: null, createdAt: "" });
 const restoreStub = (_s: unknown) => {};
 
 function mk(timer?: SharedTimer) {

@@ -22,7 +22,7 @@ let bulkRes: BulkAddResult;
 let saved: number[];
 let view: { dispose: () => void } | null = null;
 
-const snap: SongSnapshot = { id: "b", title: "Blue Bossa", dueDate: "2026-10-25", ease: 2.2, intervalDays: 9, lastReviewed: "2026-10-16", extraOn: null, createdAt: "2026-10-01T09:00:00-04:00" };
+const snap: SongSnapshot = { id: "b", title: "Blue Bossa", ease: 2.2, stability: 9, lastReviewed: "2026-10-16", extraOn: null, pickedOn: null, createdAt: "2026-10-01T09:00:00-04:00" };
 
 const port = (): RepertoirePort => ({
   listSongs: async () => songs.map((s) => ({ ...s })),
@@ -64,13 +64,13 @@ const submit = async (form: Element | null) => {
   form!.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
   await flush();
 };
-const rows = () => [...document.querySelectorAll(".song")].map((r) => [r.querySelector(".name")!.textContent, r.querySelector(".due")!.textContent]);
+const rows = () => [...document.querySelectorAll(".song")].map((r) => [r.querySelector(".name")!.textContent, r.querySelector(".played")!.textContent]);
 
 beforeEach(() => {
   songs = [
-    { id: "a", title: "Autumn Leaves", dueDate: "2026-10-20", strength: "poorly", ratedToday: false },
-    { id: "b", title: "Blue Bossa", dueDate: "2026-10-24", strength: "okay", ratedToday: false },
-    { id: "c", title: "Misty", dueDate: "2026-10-27", strength: "well", ratedToday: false },
+    { id: "a", title: "Autumn Leaves", lastReviewed: "2026-10-13", status: "today", strength: "poorly", ratedToday: false },
+    { id: "b", title: "Blue Bossa", lastReviewed: "2026-10-22", status: "next", strength: "okay", ratedToday: false },
+    { id: "c", title: "Misty", lastReviewed: null, status: "queue", strength: "well", ratedToday: false },
   ];
   rateError = null;
   rateSnap = { ...snap, id: "a" };
@@ -90,14 +90,28 @@ afterEach(() => {
 });
 
 describe("repertoire view", () => {
-  it("lists rows in the port order with due text (overdue shows today)", async () => {
+  it("renders queue order with Today and Up next labels and Played text", async () => {
     await mount();
     expect(rows()).toEqual([
-      ["Autumn Leaves", "today"],
-      ["Blue Bossa", "tomorrow"],
-      ["Misty", "in 4 days"],
+      ["Autumn Leaves", "Played 10 days ago"],
+      ["Blue Bossa", "Played yesterday"],
+      ["Misty", "Not played yet"],
     ]);
-    expect(document.body.textContent).not.toMatch(/overdue/i);
+    const tags = [...document.querySelectorAll(".song")].map((r) => r.querySelector(".tag")?.textContent ?? null);
+    expect(tags).toEqual(["Today", "Up next", null]);
+    expect(document.body.textContent).not.toMatch(/in \d+ days|overdue|due/i);
+  });
+  it("shows Played today for a song rated today", async () => {
+    songs[1] = { ...songs[1]!, lastReviewed: "2026-10-23", ratedToday: true };
+    await mount();
+    expect(rows()[1]).toEqual(["Blue Bossa", "Played today"]);
+  });
+  it("every unrated row, labelled or not, has a rate control that rates that song", async () => {
+    await mount();
+    for (const id of ["a", "b", "c"]) expect(li(id).querySelector("button.rate-open")).not.toBeNull();
+    await click(li("c").querySelector("button.rate-open"));
+    await click(li("c").querySelector("button.rate-ok"));
+    expect(calls).toContain("rate:c:ok");
   });
   it("shows the empty card when there are no songs", async () => {
     songs = [];
@@ -109,7 +123,7 @@ describe("repertoire view", () => {
     await mount();
     await click(document.querySelector('button[aria-label="Add song"]'));
     (document.querySelector(".sheet input") as HTMLInputElement).value = "Satin Doll";
-    songs.push({ id: "d", title: "Satin Doll", dueDate: "2026-10-28", strength: "fresh", ratedToday: false });
+    songs.push({ id: "d", title: "Satin Doll", lastReviewed: null, status: "queue", strength: "fresh", ratedToday: false });
     await submit(document.querySelector(".sheet form"));
     expect(calls).toEqual(["add:Satin Doll"]);
     expect(document.querySelector(".sheet")).toBeNull();
@@ -136,7 +150,7 @@ describe("repertoire view", () => {
     await mount();
     await click(document.querySelector(".bulk-btn"));
     (document.querySelector(".sheet textarea") as HTMLTextAreaElement).value = "One\nTwo";
-    songs = [...songs, { id: "new", title: "One", dueDate: "2026-10-24", strength: "fresh", ratedToday: false }];
+    songs = [...songs, { id: "new", title: "One", lastReviewed: null, status: "queue", strength: "fresh", ratedToday: false }];
     await submit(document.querySelector(".sheet form"));
     expect(document.querySelector(".toast")!.textContent).toBe("Added 1 before an error: disk full");
     expect(document.querySelector(".sheet")).toBeNull();
@@ -215,7 +229,7 @@ const li = (id: string) => document.querySelector(`li.song[data-id="${id}"]`) as
 
 describe("repertoire dots and rating (t028)", () => {
   it("each row has a dot class per group, hollow for new, and the group in its accessible name", async () => {
-    songs.push({ id: "n", title: "Newbie", dueDate: "2026-10-29", strength: "fresh", ratedToday: false });
+    songs.push({ id: "n", title: "Newbie", lastReviewed: null, status: "queue", strength: "fresh", ratedToday: false });
     await mount();
     const dot = (id: string) => li(id).querySelector(".dot")!;
     expect(dot("a").className).toBe("dot dot-poorly");
@@ -225,11 +239,11 @@ describe("repertoire dots and rating (t028)", () => {
     expect(document.querySelectorAll(".dot.hollow")).toHaveLength(1);
     expect(dot("a").getAttribute("aria-hidden")).toBe("true");
     const name = (id: string) => li(id).querySelector(".row-body")!.getAttribute("aria-label");
-    expect(name("a")).toBe("Autumn Leaves, poorly, due today");
-    expect(name("b")).toBe("Blue Bossa, ok, due tomorrow");
-    expect(name("c")).toBe("Misty, well, due in 4 days");
-    expect(name("n")).toBe("Newbie, new, due in 6 days");
-    expect(rows()[0]).toEqual(["Autumn Leaves", "today"]);
+    expect(name("a")).toBe("Autumn Leaves, poorly, Today, Played 10 days ago");
+    expect(name("b")).toBe("Blue Bossa, ok, Up next, Played yesterday");
+    expect(name("c")).toBe("Misty, well, Not played yet");
+    expect(name("n")).toBe("Newbie, new, Not played yet");
+    expect(rows()[0]).toEqual(["Autumn Leaves", "Played 10 days ago"]);
   });
   it("swipe left reveals the rate buttons, swipe right closes", async () => {
     await mount();

@@ -3,12 +3,12 @@ import { config } from "../config";
 import { todayLocal } from "../dates";
 import type { Settings, Song } from "../data/schema";
 import { newSong } from "../sr/scheduler";
-import { repertoireOrder } from "../sr/repertoireOrder";
+import { queueOrder } from "../sr/repertoireOrder";
 import { strengthCounts, strengthOf } from "../sr/strength";
 import { rateOnDay } from "./rating";
 import type { RepertoirePort } from "../ui/ports";
 import type { PortDeps } from "./todayPort";
-import { topUpToday } from "./topUp";
+import { ensurePicks } from "./picks";
 
 const key = (t: string) => t.trim().toLowerCase();
 
@@ -21,35 +21,16 @@ export function makeRepertoirePort(
   deps: PortDeps,
 ): RepertoirePort {
   const today = () => (deps.today ?? todayLocal)();
-  const create = (title: string, minOffset: number): Song =>
-    newSong({ id: deps.newId(), title, createdAt: deps.nowIso() }, today(), config.sr, { minOffset });
-  /**
-   * Add-time rule (first-day rule): if every existing song was created today, a new song is due today while
-   * fewer than songsPerDay such songs are already due today; otherwise it is due tomorrow or later, so it never
-   * displaces a shown song. Single and bulk adds behave the same.
-   */
-  const planner = async () => {
-    const existing = await store.listSongs();
-    const day = today();
-    const freshStart = existing.every((s) => todayLocal(new Date(s.createdAt)) === day);
-    const spd = deps.getEffectiveConfig(await store.getSettings()).songsPerDay;
-    let dueToday = existing.filter((s) => s.dueDate === day).length;
-    return (title: string): Song => {
-      if (freshStart && dueToday < spd) {
-        dueToday++;
-        return { ...create(title, 0), dueDate: day };
-      }
-      return create(title, 1);
-    };
-  };
+  const create = (title: string): Song => newSong({ id: deps.newId(), title, createdAt: deps.nowIso() }, today(), config.sr);
 
   return {
     async listSongs() {
-      const { songs, day } = await topUpToday(store, deps);
-      return repertoireOrder(songs).map((s) => ({
+      const { songs, songsPerDay, day } = await ensurePicks(store, deps);
+      return queueOrder(songs, day, songsPerDay).map(({ song: s, status }) => ({
         id: s.id,
         title: s.title,
-        dueDate: s.dueDate,
+        lastReviewed: s.lastReviewed,
+        status,
         strength: strengthOf(s),
         ratedToday: s.lastReviewed === day,
       }));
@@ -81,11 +62,10 @@ export function makeRepertoirePort(
     async addSong(title) {
       const t = title.trim();
       if (!t) throw new Error("Title is required");
-      await store.putSong((await planner())(t));
+      await store.putSong(create(t));
     },
     async addSongs(titles) {
       const seen = new Set((await store.listSongs()).map((s) => key(s.title)));
-      const make = await planner();
       let added = 0;
       let skipped = 0;
       for (const raw of titles) {
@@ -97,7 +77,7 @@ export function makeRepertoirePort(
         }
         seen.add(key(t));
         try {
-          await store.putSong(make(t));
+          await store.putSong(create(t));
         } catch (e) {
           // Earlier songs are already persisted: report the partial result instead of hiding it behind a throw.
           if (added === 0) throw e;

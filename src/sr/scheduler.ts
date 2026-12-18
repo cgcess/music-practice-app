@@ -1,92 +1,76 @@
 import { config } from "../config";
-import { addDays, diffDays, todayLocal } from "../dates";
+import { diffDays } from "../dates";
 import type { Song } from "../data/schema";
-import { fnv1a32, rand01 } from "./hash";
+import { fnv1a32 } from "./hash";
 
 export type Rating = (typeof config.sr.ratingScale)[number];
 type SrConfig = typeof config.sr;
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+const clampStability = (n: number, sr: SrConfig) => round2(clamp(n, sr.minStabilityDays, sr.maxIntervalDays));
 
-/** Round, fuzz (seeded, only when the rounded base is long enough), then clamp to 1..max. */
-function finishInterval(raw: number, seed: string, sr: SrConfig): number {
-  let days = Math.round(raw);
-  if (days >= sr.fuzzMinIntervalDays) {
-    days = Math.round(days * (1 + (2 * rand01(seed) - 1) * sr.fuzzPct));
-  }
-  return clamp(days, 1, sr.maxIntervalDays);
-}
-
-/**
- * A song just added: first due minOffset..newSongSpreadDays after today (minOffset defaults to 0),
- * seeded by id + add date.
- */
+/** A song just added: never rated, at the initial stability (clamped), not picked. It ranks first in the queue. */
 export function newSong(
   init: { id: string; title: string; createdAt: string },
-  today: string,
+  _today: string,
   sr: SrConfig = config.sr,
-  opts: { minOffset?: number } = {},
 ): Song {
-  const min = Math.min(Math.max(0, Math.floor(opts.minOffset ?? 0)), sr.newSongSpreadDays);
-  const offset = min + Math.floor(rand01(`${init.id}|${today}`) * (sr.newSongSpreadDays - min + 1));
   return {
     id: init.id,
     title: init.title,
     ease: sr.easeInitial,
-    intervalDays: sr.initialIntervalDays,
-    dueDate: addDays(today, offset),
+    stability: clampStability(sr.initialIntervalDays, sr),
     lastReviewed: null,
     extraOn: null,
+    pickedOn: null,
     createdAt: init.createdAt,
   };
 }
 
+/** Whole local days since the song was last rated (0 or more); null when never rated. */
+const daysSince = (song: Song, today: string): number | null =>
+  song.lastReviewed === null ? null : Math.max(0, diffDays(today, song.lastReviewed));
+
 /**
- * Apply a rating on `today`. Early = today < addDays(lastReviewed or createdAt, intervalDays) (stored dueDate is
- * ignored: top-up rewrites it). Early: gap = max(1, days since last review/creation); otherwise
- * gap = max(intervalDays, days since). No floor at the current interval, so an early rating can shorten it.
- * rough: interval/2 (scheduled, not gap), ease - delta; when early it is capped at what ok gives (rough <= ok <= solid).
- * ok: gap * ease. solid: gap * ease * multiplier, ease + delta. The interval uses the ease BEFORE this rating.
+ * Apply a rating on `today` (the same for a pick and an extra). frac = min(1, daysSince / stability), 1 when never
+ * rated. The ease used is the one from BEFORE this rating.
+ * rough: stability x roughStabilityFactor (floored at minStabilityDays), ease - delta.
+ * ok: stability x (1 + (ease - 1) x frac). solid: stability x (1 + (ease x solidMultiplier - 1) x frac), ease + delta.
+ * Stability is clamped to minStabilityDays..maxIntervalDays and rounded to 2 decimals; there is no randomisation.
  */
 export function rateSong(song: Song, rating: Rating, today: string, sr: SrConfig = config.sr): Song {
-  const ref = song.lastReviewed ?? song.createdAt.slice(0, 10);
-  const since = diffDays(today, ref);
-  const early = today < addDays(ref, song.intervalDays);
-  const gap = early ? Math.max(1, since) : Math.max(song.intervalDays, since);
-  const seed = `${song.id}|${today}`;
-  let intervalDays: number;
+  const since = daysSince(song, today);
+  const frac = since === null ? 1 : Math.min(1, since / song.stability);
+  let stability: number;
   let ease = song.ease;
   if (rating === "rough") {
-    intervalDays = finishInterval(song.intervalDays / 2, seed, sr);
-    if (early) intervalDays = Math.min(intervalDays, finishInterval(gap * song.ease, seed, sr));
+    stability = song.stability * sr.roughStabilityFactor;
     ease -= sr.easeRoughDelta;
   } else if (rating === "ok") {
-    intervalDays = finishInterval(gap * song.ease, seed, sr);
+    stability = song.stability * (1 + (song.ease - 1) * frac);
   } else {
-    intervalDays = finishInterval(gap * song.ease * sr.solidMultiplier, seed, sr);
+    stability = song.stability * (1 + (song.ease * sr.solidMultiplier - 1) * frac);
     ease += sr.easeSolidDelta;
   }
   return {
     ...song,
     ease: round2(clamp(ease, sr.easeMin, sr.easeMax)),
-    intervalDays,
+    stability: clampStability(stability, sr),
     lastReviewed: today,
-    dueDate: addDays(today, intervalDays),
   };
 }
 
-/** Songs due on or before today: oldest dueDate first, ties by a stable hash of the id only. */
-export function pickOrder(songs: readonly Song[], today: string): Song[] {
-  return songs
-    .filter((s) => s.dueDate <= today)
-    .sort((a, b) => {
-      if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
-      const ha = fnv1a32(a.id);
-      const hb = fnv1a32(b.id);
-      if (ha !== hb) return ha - hb;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
+/** daysSince / stability; Infinity for a never-rated song. */
+export function readiness(song: Song, today: string): number {
+  const since = daysSince(song, today);
+  return since === null ? Infinity : since / song.stability;
+}
+
+/** Can be picked today: never rated, or rated at least cooldownDays ago (rated D: out on D+1, back on D+2). */
+export function isEligible(song: Song, today: string, sr: SrConfig = config.sr): boolean {
+  const since = daysSince(song, today);
+  return since === null || since >= sr.cooldownDays;
 }
 
 const byIdHash = (a: Song, b: Song) => {
@@ -94,42 +78,64 @@ const byIdHash = (a: Song, b: Song) => {
   const hb = fnv1a32(b.id);
   return ha !== hb ? ha - hb : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 };
-const ratedToday = (songs: readonly Song[], today: string) => songs.filter((s) => s.lastReviewed === today).sort(byIdHash);
-const dueUnrated = (songs: readonly Song[], today: string) => pickOrder(songs, today).filter((s) => s.lastReviewed !== today);
-/** Songs rated today that were in that day's selection (not extras). Only these use up a pick's room. */
-const picksRated = (rated: readonly Song[], today: string) => rated.filter((s) => s.extraOn !== today).length;
+
+/** Highest readiness first. Never-rated songs come first, by createdAt, then the id hash; other ties use the id hash. */
+export function byReadiness(today: string): (a: Song, b: Song) => number {
+  return (a, b) => {
+    if (a.lastReviewed === null && b.lastReviewed === null) {
+      if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+      return byIdHash(a, b);
+    }
+    if (a.lastReviewed === null) return -1;
+    if (b.lastReviewed === null) return 1;
+    const d = readiness(b, today) - readiness(a, today);
+    return d !== 0 ? d : byIdHash(a, b);
+  };
+}
+
+const isPick = (s: Song, today: string) => s.pickedOn === today;
 
 /**
- * Songs rated today (always all of them, even above songsPerDay, extras included), plus the first
- * max(0, songsPerDay - picksRated) of the pick order. Extras (rated while not in the selection) never use up
- * room, so every due pick stays. songsPerDay <= 0 gives no room, but rated songs are still listed.
+ * The songs whose `pickedOn` must change so today's picks number `perDay` (returned as updated records; picks and other
+ * songs that already fit are not returned). Picks are the songs with pickedOn === today; older dates are ignored.
+ * Raise (fewer picks than perDay, also after a deletion): pick the highest-readiness eligible non-picks.
+ * Lower (more picks than perDay): un-pick (pickedOn = null) the lowest-readiness picks that are not yet rated today,
+ * until perDay is reached or only rated picks remain. A rated pick is never removed.
  */
-export function dailySelection(songs: readonly Song[], today: string, songsPerDay: number): Song[] {
-  const rated = ratedToday(songs, today);
-  const room = Math.max(0, songsPerDay - picksRated(rated, today));
-  return [...rated, ...dueUnrated(songs, today).slice(0, room)];
+export function planPicks(songs: readonly Song[], today: string, perDay: number, sr: SrConfig = config.sr): Song[] {
+  const want = Math.max(0, perDay);
+  const picks = songs.filter((s) => isPick(s, today));
+  if (picks.length < want) {
+    return songs
+      .filter((s) => !isPick(s, today) && isEligible(s, today, sr))
+      .sort(byReadiness(today))
+      .slice(0, want - picks.length)
+      .map((s) => ({ ...s, pickedOn: today }));
+  }
+  if (picks.length > want) {
+    return picks
+      .filter((s) => s.lastReviewed !== today)
+      .sort(byReadiness(today))
+      .reverse()
+      .slice(0, picks.length - want)
+      .map((s) => ({ ...s, pickedOn: null }));
+  }
+  return [];
 }
 
 /**
- * Songs to pull ahead (set dueDate to today) so the selection reaches songsPerDay when picksRated + due is short
- * (extras never count): the least recently practised first (never rated, then oldest lastReviewed), ties by
- * soonest dueDate. Soonest-due alone kept pulling the songs just rated early, which come back in ~3 days. Songs created today are skipped unless nothing is a pick
- * rated or due, so a song added after the day's selection is non-empty waits for a later day. A day with only
- * extras rated and nothing due counts as empty, so a song created today can be pulled forward then.
+ * The day's songs: today's picks plus the songs rated today as extras. Songs rated today come first (id hash, stable),
+ * then the unrated picks, highest readiness first.
  */
-export function planTopUp(songs: readonly Song[], today: string, songsPerDay: number): Song[] {
-  if (songsPerDay <= 0) return [];
-  const have = picksRated(ratedToday(songs, today), today) + dueUnrated(songs, today).length;
-  const need = songsPerDay - have;
-  if (need <= 0) return [];
-  return songs
-    .filter((s) => s.dueDate > today && s.lastReviewed !== today)
-    .filter((s) => have === 0 || todayLocal(new Date(s.createdAt)) !== today)
-    .sort((a, b) => {
-      const la = a.lastReviewed ?? "";
-      const lb = b.lastReviewed ?? "";
-      if (la !== lb) return la < lb ? -1 : 1;
-      return a.dueDate !== b.dueDate ? (a.dueDate < b.dueDate ? -1 : 1) : byIdHash(a, b);
-    })
-    .slice(0, need);
+export function dailySelection(songs: readonly Song[], today: string): Song[] {
+  const chosen = songs.filter((s) => isPick(s, today) || s.extraOn === today);
+  const rated = chosen.filter((s) => s.lastReviewed === today).sort(byIdHash);
+  const unrated = chosen.filter((s) => s.lastReviewed !== today).sort(byReadiness(today));
+  return [...rated, ...unrated];
+}
+
+/** Apply `changes` (records returned by planPicks) over `songs`. */
+export function applyPicks(songs: readonly Song[], changes: readonly Song[]): Song[] {
+  const by = new Map(changes.map((s) => [s.id, s]));
+  return songs.map((s) => by.get(s.id) ?? s);
 }

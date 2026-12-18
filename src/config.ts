@@ -4,24 +4,26 @@ const DEFAULT_METRONOME_BPM = 100;
 
 export const config = {
   sr: {
+    /** Stability of a song never rated, before the clamp. */
     initialIntervalDays: 1,
     easeMin: 1.3,
     easeMax: 3.0,
     easeInitial: 2.5,
+    /** Stability ceiling, in days. */
     maxIntervalDays: 90,
     ratingScale: ["rough", "ok", "solid"] as const,
     /** Ease change for a "rough" rating (subtracted). */
     easeRoughDelta: 0.2,
     /** Ease change for a "solid" rating (added). */
     easeSolidDelta: 0.15,
-    /** Extra interval multiplier for a "solid" rating. */
+    /** Extra stability multiplier for a "solid" rating. */
     solidMultiplier: 1.3,
-    /** Interval fuzz, as a fraction either side (0.1 = +-10%). */
-    fuzzPct: 0.1,
-    /** Fuzz applies only to rounded intervals of at least this many days. */
-    fuzzMinIntervalDays: 3,
-    /** A new song is first due 0..this many days after it is added. */
-    newSongSpreadDays: 7,
+    /** Stability floor, in days. */
+    minStabilityDays: 2,
+    /** A song rated on day D is not eligible on D+1, and is eligible again on D+cooldownDays. */
+    cooldownDays: 2,
+    /** A "rough" rating multiplies stability by this (floored at minStabilityDays). */
+    roughStabilityFactor: 0.5,
     /** Repertoire strength bar: ease at or above this counts as "well". */
     wellEase: 2.6,
     /** Repertoire strength bar: ease below this counts as "poorly". */

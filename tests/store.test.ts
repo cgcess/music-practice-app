@@ -44,6 +44,11 @@ describe("store IndexedDB upgrade", () => {
     id: "old-1", title: "Old", ease: 2.5, intervalDays: 3, dueDate: "2026-10-25",
     lastReviewed: "2026-10-22", createdAt: "2026-10-01T09:00:00-04:00",
   };
+  /** What the v2 song above looks like after the v4 upgrade: stability = intervalDays (3), no dueDate, pickedOn null. */
+  const upgraded = (o: object = {}) => ({
+    id: "old-1", title: "Old", ease: 2.5, stability: 3, lastReviewed: "2026-10-22", extraOn: null, pickedOn: null,
+    createdAt: "2026-10-01T09:00:00-04:00", ...o,
+  });
   const openRaw = (name: string, onVersionChange?: (db: IDBDatabase) => void) =>
     new Promise<IDBDatabase>((res, rej) => {
       const r = indexedDB.open(name, 1);
@@ -83,12 +88,12 @@ describe("store IndexedDB upgrade", () => {
     raw.close();
     const st = new Store(nm);
     expect(await st.getSettings()).toEqual(settings());
-    expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    expect(await st.getSong("old-1")).toEqual(upgraded());
     expect((await st.listSongs()).map((x) => x.id).sort()).toEqual(["old-1", "old-2"]);
     expect(await st.listTasks()).toEqual([task()]);
     await st.close();
     const again = new Store(nm);
-    expect(await again.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    expect(await again.getSong("old-1")).toEqual(upgraded());
     await again.close();
   });
   const rawVersion = (name: string, version: number) =>
@@ -129,6 +134,28 @@ describe("store IndexedDB upgrade", () => {
     expect(await st.getSettings()).toEqual(settings());
     await st.close();
   });
+  it("upgrades a v2 database: songs gain extraOn, stability and pickedOn in one pass", async () => {
+    const nm = name();
+    const raw = await rawVersion(nm, 2);
+    await putRaw(raw, "songs", { ...v2Song, extraOn: "2026-10-22", intervalDays: 200 });
+    await putRaw(raw, "songs", { ...v2Song, id: "old-2", intervalDays: 1, extraOn: null });
+    raw.close();
+    const st = new Store(nm);
+    expect(await st.getSong("old-1")).toEqual(upgraded({ extraOn: "2026-10-22", stability: 90 }));
+    expect(await st.getSong("old-2")).toEqual(upgraded({ id: "old-2", stability: 2 }));
+    await st.close();
+  });
+  it("upgrades a v3 database: songs gain stability and pickedOn, settings are untouched", async () => {
+    const nm = name();
+    const raw = await rawVersion(nm, 3);
+    await putRaw(raw, "songs", { ...v2Song, extraOn: null });
+    await putSettingsRaw(raw, settings());
+    raw.close();
+    const st = new Store(nm);
+    expect(await st.getSong("old-1")).toEqual(upgraded());
+    expect(await st.getSettings()).toEqual(settings());
+    await st.close();
+  });
   it("upgrades a v2 database with no settings record", async () => {
     const nm = name();
     (await rawVersion(nm, 2)).close();
@@ -154,7 +181,7 @@ describe("store IndexedDB upgrade", () => {
     const raw = await openRaw(nm, (db) => db.close());
     await putRaw(raw, "songs", v2Song);
     const st = new Store(nm);
-    expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    expect(await st.getSong("old-1")).toEqual(upgraded());
     await st.close();
   });
   it("rejects instead of hanging when an old connection ignores versionchange, and can retry", async () => {
@@ -164,7 +191,7 @@ describe("store IndexedDB upgrade", () => {
     const st = new Store(nm);
     await expect(st.listSongs()).rejects.toThrow("Close other open copies of the app, then reload");
     raw.close();
-    expect(await st.getSong("old-1")).toEqual({ ...v2Song, extraOn: null });
+    expect(await st.getSong("old-1")).toEqual(upgraded());
     await st.close();
   });
   it("leaves no orphan connection when a blocked open later succeeds", async () => {

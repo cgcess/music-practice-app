@@ -68,19 +68,24 @@ export interface TodayPort {
 export interface SongItem {
   id: string;
   title: string;
-  dueDate: string;
 }
 /** Full stored record of a song, kept for delete-undo. Structural: the data layer's Song is assignable. */
 export interface SongSnapshot extends SongItem {
   ease: number;
-  intervalDays: number;
+  stability: number;
   lastReviewed: string | null;
   /** Always present on records the app returns; optional so older stubs still type-check. Undo restores it as given. */
   extraOn: string | null;
+  pickedOn: string | null;
   createdAt: string;
 }
-/** One Repertoire row: the song plus its strength group and whether it was already rated today. */
+/** Where a row sits in the queue: "today" (one of today's picks), "next" (among the next in line), "queue" (the rest). */
+export type QueueStatus = "today" | "next" | "queue";
+/** One Repertoire row: the song plus its queue status, last played date, strength group and whether it was already rated today. */
 export interface RepertoireRow extends SongItem {
+  /** Local date of the last rating; null when never played. */
+  lastReviewed: string | null;
+  status: QueueStatus;
   strength: StrengthKey;
   ratedToday: boolean;
 }
@@ -91,7 +96,7 @@ export interface BulkAddResult {
   error?: string;
 }
 export interface RepertoirePort {
-  /** Due soonest first; ties by title (case-insensitive), then id. */
+  /** The queue: today's picks first, then the other songs by readiness (highest first). */
   listSongs(): Promise<RepertoireRow[]>;
   /** Rates any song (an extra on Today when not already in today's selection); rejects "Already rated today". Returns the previous record for Undo. */
   rateSong(id: string, rating: SongRating): Promise<SongSnapshot>;

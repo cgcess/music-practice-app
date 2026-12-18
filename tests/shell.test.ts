@@ -115,7 +115,7 @@ describe("shell", () => {
         setTempo: async () => {},
         getPattern: async () => ({ beats: 4, pattern: [true, true, true, true] }), setPattern: async () => {},
         listTodaySongs: async () => ({ songsPerDay: 0, songs: [] }),
-        rateTodaySong: async (id) => ({ id, title: "", dueDate: "2026-10-23", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
+        rateTodaySong: async (id) => ({ id, title: "", ease: 2.5, stability: 2, lastReviewed: null, extraOn: null, pickedOn: null, createdAt: "" }),
         restoreTodaySong: async () => {},
       },
       todayEnv: {
@@ -133,7 +133,7 @@ describe("shell", () => {
           setTempo: async () => {},
           getPattern: async () => ({ beats: 4, pattern: [true, true, true, true] }), setPattern: async () => {},
           listTodaySongs: async () => ({ songsPerDay: 0, songs: [] }),
-          rateTodaySong: async (id) => ({ id, title: "", dueDate: "2026-10-23", ease: 2.5, intervalDays: 1, lastReviewed: null, extraOn: null, createdAt: "" }),
+          rateTodaySong: async (id) => ({ id, title: "", ease: 2.5, stability: 2, lastReviewed: null, extraOn: null, pickedOn: null, createdAt: "" }),
           restoreTodaySong: async () => {},
         },
         now: () => Date.now(),

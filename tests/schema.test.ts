@@ -34,17 +34,32 @@ describe("song", () => {
   it("accepts valid", () => {
     expect(validateSong(song())).toEqual(song());
     validateSong(song({ lastReviewed: null }));
-    validateSong(song({ dueDate: "2026-10-22" }));
+    validateSong(song({ stability: 90 }));
+    validateSong(song({ stability: 7.25, pickedOn: "2026-10-22" }));
   });
   it("rejects empty title", () => expect(() => validateSong(song({ title: "" }))).toThrow(ValidationError));
-  it.each([0, -1, 1.5])("rejects intervalDays %s", (n) => {
-    expect(() => validateSong(song({ intervalDays: n }))).toThrow(ValidationError);
+  it.each([1.99, 0, -1, 90.01, 100, 2.005, 3.141, NaN])("rejects stability %s", (n) => {
+    expect(() => validateSong(song({ stability: n }))).toThrow(/stability/);
+  });
+  it("rejects a missing stability or pickedOn, and non-date pickedOn", () => {
+    const { stability: _s, ...noStab } = song();
+    expect(() => validateSong(noStab)).toThrow(/missing field "stability"/);
+    const { pickedOn: _p, ...noPick } = song();
+    expect(() => validateSong(noPick)).toThrow(/missing field "pickedOn"/);
+    expect(() => validateSong(song({ pickedOn: "2026-02-30" }))).toThrow(/pickedOn/);
+    expect(() => validateSong(song({ pickedOn: "nope" }))).toThrow(/pickedOn/);
+    expect(() => validateSong({ ...song(), pickedOn: undefined })).toThrow(/pickedOn/);
+  });
+  it("rejects the removed intervalDays and dueDate fields", () => {
+    expect(() => validateSong({ ...song(), intervalDays: 3 })).toThrow(/unknown field "intervalDays"/);
+    expect(() => validateSong({ ...song(), dueDate: "2026-10-23" })).toThrow(/unknown field "dueDate"/);
+  });
+  it("rejects pickedOn equal to extraOn", () => {
+    expect(() => validateSong(song({ extraOn: "2026-10-22", pickedOn: "2026-10-22" }))).toThrow(/pickedOn/);
+    validateSong(song({ extraOn: "2026-10-22", pickedOn: "2026-10-21" }));
   });
   it.each([1.0, 3.1])("rejects ease %s", (e) => {
     expect(() => validateSong(song({ ease: e }))).toThrow(ValidationError);
-  });
-  it("rejects dueDate before lastReviewed", () => {
-    expect(() => validateSong(song({ dueDate: "2026-10-21", lastReviewed: "2026-10-22" }))).toThrow(/lastReviewed/);
   });
   it("accepts extraOn equal to lastReviewed", () => {
     validateSong(song({ extraOn: "2026-10-22" }));
@@ -67,7 +82,7 @@ describe("settings and records", () => {
     expect(() => validateSettings({ ...settings(), timerSound: "yes" })).toThrow(ValidationError);
     expect(() => validateSettings({ ...settings(), extra: true })).toThrow(/unknown field/);
   });
-  it("has schemaVersion 4", () => expect(schemaVersion).toBe(4));
+  it("has schemaVersion 5", () => expect(schemaVersion).toBe(5));
   it("rejects a bad bar length or pattern", () => {
     const pat = (n: number) => Array(n).fill(true);
     for (const b of [1, 8, 4.5]) {

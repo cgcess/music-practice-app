@@ -4,7 +4,7 @@ import { dayOfWeek, todayLocal } from "../dates";
 import type { Settings, Task } from "../data/schema";
 import { dailySelection } from "../sr/scheduler";
 import { rateOnDay } from "./rating";
-import { topUpToday } from "./topUp";
+import { ensurePicks } from "./picks";
 import type { TodayPort } from "../ui/ports";
 
 export interface PortDeps {
@@ -144,10 +144,10 @@ export function makeTodayPort(
       await store.putSettings({ ...base, metronomeBeats: beats, metronomePattern: [...pattern] });
     },
     async listTodaySongs() {
-      const { songs, songsPerDay, day } = await topUpToday(store, deps);
+      const { songs, songsPerDay, day } = await ensurePicks(store, deps);
       return {
         songsPerDay,
-        songs: dailySelection(songs, day, songsPerDay).map((s) => ({ id: s.id, title: s.title, ratedToday: s.lastReviewed === day })),
+        songs: dailySelection(songs, day).map((s) => ({ id: s.id, title: s.title, ratedToday: s.lastReviewed === day })),
       };
     },
     rateTodaySong: (id, rating) => rateOnDay(store, deps, id, rating),
