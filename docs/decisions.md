@@ -222,3 +222,6 @@ Known: 5 tests in `tests/editTasks.test.ts` fail on a clean tree (they assume to
 
 ## 2026-12-18 repertoire-rows: Repertoire rows show only the strength dot and title
 User request: the "Today"/"Up next" tags and "Played …" text cut off titles on the phone, so they are gone (replaces that part of t032). The list keeps t032's queue order. `playedText` and the view's `today` env option were removed as unused. The aria-label is now "title, strength".
+
+## 2026-12-19 repertoire-stability: Repertoire rows show each song's stability
+User request. `RepertoireRow.stability` (from `Song.stability`) is shown after the title as whole days ("12d", `Math.round`), small and muted, `aria-hidden`; the row's aria-label adds "stability N days". The title still ellipsises first, so the figure never pushes it out.

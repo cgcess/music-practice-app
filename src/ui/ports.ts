@@ -81,11 +81,13 @@ export interface SongSnapshot extends SongItem {
 }
 /** Where a row sits in the queue: "today" (one of today's picks), "next" (among the next in line), "queue" (the rest). */
 export type QueueStatus = "today" | "next" | "queue";
-/** One Repertoire row: the song plus its queue status, last played date, strength group and whether it was already rated today. */
+/** One Repertoire row: the song plus its queue status, last played date, stability, strength group and whether it was already rated today. */
 export interface RepertoireRow extends SongItem {
   /** Local date of the last rating; null when never played. */
   lastReviewed: string | null;
   status: QueueStatus;
+  /** Days the song can go between plays (config.sr.minStabilityDays..maxIntervalDays). */
+  stability: number;
   strength: StrengthKey;
   ratedToday: boolean;
 }

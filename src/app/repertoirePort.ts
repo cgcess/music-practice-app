@@ -31,6 +31,7 @@ export function makeRepertoirePort(
         title: s.title,
         lastReviewed: s.lastReviewed,
         status,
+        stability: s.stability,
         strength: strengthOf(s),
         ratedToday: s.lastReviewed === day,
       }));

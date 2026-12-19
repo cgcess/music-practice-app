@@ -176,6 +176,11 @@ describe("repertoirePort queue (t032)", () => {
     await port.listSongs();
     expect(c.puts).toBe(2);
   });
+  it("each row carries the song's stored stability", async () => {
+    const { port, store } = setup();
+    await store.putSong(song({ id: "s", stability: 17.5 }));
+    expect((await port.listSongs()).find((r) => r.id === "s")!.stability).toBe(17.5);
+  });
   it("a song already rated today is not re-picked", async () => {
     const { port, store } = setup();
     await store.putSettings({ ...settings(), songsPerDay: 1 });
