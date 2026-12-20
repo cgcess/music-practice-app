@@ -9,7 +9,7 @@ import type { PortDeps } from "./todayPort";
  * are fixed first, then the song is re-read and rated, so a concurrent pick change cannot be overwritten by a stale write.
  * One of today's picks keeps `pickedOn` and gets `extraOn: null`; any other song is an extra (`extraOn` = today, `pickedOn`
  * untouched), which uses no pick slot and changes no other song. `extraOn` is always set explicitly, so a stale value on
- * the old record never carries forward. Both get the same stability update. Returns the record as it was just before
+ * the old record never carries forward. Both get the same stability update (see rateSong). Returns the record as it was just before
  * rating (after the pick plan) for Undo; rejects a second rating in a day.
  */
 export function rateOnDay(

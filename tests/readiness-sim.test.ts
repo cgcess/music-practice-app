@@ -26,7 +26,7 @@ interface Profile {
   skill: number;
   /** Skill gained per play. */
   gain: number;
-  /** Always rated rough. */
+  /** Always rated 1. */
   alwaysRough?: boolean;
 }
 interface Result {
@@ -59,10 +59,12 @@ function simulate(profiles: Profile[], seed: number): Result {
       const prof = profiles[Number(p.id.slice(5))]!;
       const sk = skill.get(p.id)!;
       let rating: Rating;
-      if (prof.alwaysRough) rating = "rough";
+      if (prof.alwaysRough) rating = 1;
       else {
         const r = rand();
-        rating = r < (1 - sk) * 0.7 ? "rough" : r < 1 - sk * 0.6 ? "ok" : "solid";
+        const lowCut = (1 - sk) * 0.7;
+        const highCut = 1 - sk * 0.6;
+        rating = r < lowCut ? (r < lowCut / 2 ? 1 : 2) : r < highCut ? 3 : r < (highCut + 1) / 2 ? 4 : 5;
       }
       songs[i] = rateSong(p, rating, today);
       skill.set(p.id, Math.min(0.95, sk + prof.gain));
@@ -79,7 +81,7 @@ function simulate(profiles: Profile[], seed: number): Result {
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const playsOf = (r: Result, kind: string) => [...r.plays].filter(([id]) => r.kind.get(id) === kind).map(([, n]) => n);
 
-describe("readiness scheduler simulation (120 days, 15 songs, 3 per day)", () => {
+describe("retrievability scheduler simulation (120 days, 15 songs, 3 per day)", () => {
   it("(a) weak, middling and strong songs: no back-to-back plays, every song played, weak played clearly more", () => {
     const profiles: Profile[] = [
       ...Array.from({ length: 5 }, () => ({ kind: "weak", skill: 0.15, gain: 0.004 })),
@@ -95,7 +97,7 @@ describe("readiness scheduler simulation (120 days, 15 songs, 3 per day)", () =>
     expect(r.playsPerDay.every((n) => n === PER_DAY)).toBe(true);
   });
 
-  it("(b) all rough: cooldown bounds every song, no back-to-back plays, at most 3 a day", () => {
+  it("(b) all rated 1: cooldown bounds every song, no back-to-back plays, at most 3 a day", () => {
     const profiles: Profile[] = Array.from({ length: 15 }, () => ({ kind: "rough", skill: 0, gain: 0, alwaysRough: true }));
     const r = simulate(profiles, 7);
     expect(Math.min(...r.gaps)).toBeGreaterThanOrEqual(config.sr.cooldownDays);
@@ -104,7 +106,7 @@ describe("readiness scheduler simulation (120 days, 15 songs, 3 per day)", () =>
     expect(Math.min(...r.plays.values())).toBeGreaterThan(0);
   });
 
-  it("(c) some songs always rough, the rest middling: rough ones are capped and the others still rotate in", () => {
+  it("(c) some songs always rated 1, the rest middling: those are capped and the others still rotate in", () => {
     const profiles: Profile[] = [
       ...Array.from({ length: 4 }, () => ({ kind: "rough", skill: 0, gain: 0, alwaysRough: true })),
       ...Array.from({ length: 11 }, () => ({ kind: "mid", skill: 0.5, gain: 0.004 })),

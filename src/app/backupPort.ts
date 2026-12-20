@@ -1,6 +1,8 @@
 import { todayLocal } from "../dates";
 import { backupFileName, type Store } from "../data/store";
-import { ValidationError } from "../data/schema";
+import { ValidationError, validateSong } from "../data/schema";
+import { planReset } from "../sr/scheduler";
+import { withPicksLock } from "./picks";
 import type { BackupPort } from "../ui/ports";
 
 /** Turn store validation messages into wording fit for the user. */
@@ -15,8 +17,8 @@ export function friendlyBackupError(e: unknown): Error {
 
 /** Adapter between the Settings view and the store's backup functions. */
 export function makeBackupPort(
-  store: Pick<Store, "exportBackup" | "importBackup" | "inspectBackup" | "listTasks" | "listSongs">,
-  deps: { today?: () => string } = {},
+  store: Pick<Store, "exportBackup" | "importBackup" | "inspectBackup" | "listTasks" | "listSongs" | "putSong">,
+  deps: { today?: () => string; random?: () => number } = {},
 ): BackupPort {
   const today = () => (deps.today ?? todayLocal)();
   return {
@@ -45,6 +47,15 @@ export function makeBackupPort(
       } catch (e) {
         throw friendlyBackupError(e);
       }
+    },
+    resetRepertoire() {
+      // Under the picks lock so no pick or rating interleaves; never call ensurePicks in here (it waits on the lock).
+      return withPicksLock(async () => {
+        const next = planReset(await store.listSongs(), today(), deps.random ?? Math.random);
+        for (const s of next) validateSong(s); // all valid before the first write
+        for (const s of next) await store.putSong(s);
+        return { songs: next.length };
+      });
     },
   };
 }

@@ -295,9 +295,9 @@
   font: inherit;
   font-size: var(--fs-small);
 }
-.song button.rate-rough { color: var(--over); }
-.song button.rate-ok { color: var(--accent); }
-.song button.rate-solid { color: var(--done); }
+.song button.rate-1, .song button.rate-2 { color: var(--over); }
+.song button.rate-3 { color: var(--accent); }
+.song button.rate-4, .song button.rate-5 { color: var(--done); }
 .song button.rate:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .song .row-body { transition: none; }

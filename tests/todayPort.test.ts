@@ -214,7 +214,7 @@ describe("todayPort songs (t014)", () => {
       expect(puts).toBe(0);
     }
   });
-  it("a stale pickedOn from an earlier day is ignored: the next day picks afresh by readiness", async () => {
+  it("a stale pickedOn from an earlier day is ignored: the next day picks afresh by retrievability", async () => {
     const { store, d } = mkSongs();
     await put(store, 1, mk("a", 3), mk("b", 9));
     const day1 = await makeTodayPort(store, d).listTodaySongs();
@@ -227,7 +227,7 @@ describe("todayPort songs (t014)", () => {
   it("rates via the validator, returns the exact previous record, and restore round-trips", async () => {
     const { store, port } = mkSongs();
     await put(store, 3, mk("a", 8));
-    const snap = await port.rateTodaySong("a", "solid");
+    const snap = await port.rateTodaySong("a", 5);
     const before = { ...snap };
     expect(snap).toMatchObject({ id: "a", pickedOn: DAY, lastReviewed: addDays(DAY, -8) });
     const after = (await store.getSong("a"))!;
@@ -236,20 +236,20 @@ describe("todayPort songs (t014)", () => {
     expect((await port.listTodaySongs()).songs).toEqual([{ id: "a", title: "Etude", ratedToday: true }]);
     await port.restoreTodaySong(snap);
     expect(await store.getSong("a")).toEqual(before);
-    await expect(port.rateTodaySong("nope", "ok")).rejects.toThrow("Song not found");
+    await expect(port.rateTodaySong("nope", 3)).rejects.toThrow("Song not found");
   });
   it("a second rating of the same song rejects and leaves the record unchanged", async () => {
     const { store, port } = mkSongs();
     await put(store, 3, mk("a", 8));
-    await port.rateTodaySong("a", "ok");
+    await port.rateTodaySong("a", 3);
     const rated = (await store.getSong("a"))!;
-    await expect(port.rateTodaySong("a", "rough")).rejects.toThrow("Already rated today");
+    await expect(port.rateTodaySong("a", 1)).rejects.toThrow("Already rated today");
     expect(await store.getSong("a")).toEqual(rated);
   });
   it("lowering songsPerDay below the rated count keeps all rated rows", async () => {
     const { store, port } = mkSongs();
     await put(store, 3, mk("a", 8), mk("b", 8), mk("c", 8), mk("e", 7));
-    for (const id of ["a", "b", "c"]) await port.rateTodaySong(id, "ok");
+    for (const id of ["a", "b", "c"]) await port.rateTodaySong(id, 3);
     await store.putSettings({ ...settingsRec, songsPerDay: 1 });
     const r = await port.listTodaySongs();
     expect(r.songs.filter((s) => s.ratedToday)).toHaveLength(3);

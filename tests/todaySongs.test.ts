@@ -90,7 +90,7 @@ const swipe = (el: Element, dx: number, dy = 0) => {
 };
 const li = (id: string) => document.querySelector(`li.song[data-song="${id}"]`) as HTMLElement;
 const body = (id: string) => li(id).querySelector(".row-body") as HTMLElement;
-const rateBtn = (id: string, r: string) => li(id).querySelector(`button.rate-${r}`) as HTMLButtonElement;
+const rateBtn = (id: string, r: number) => li(id).querySelector(`button.rate-${r}`) as HTMLButtonElement;
 const section = () => document.querySelector("section.songs") as HTMLElement;
 
 beforeEach(() => {
@@ -165,13 +165,15 @@ describe("today songs section", () => {
 });
 
 describe("reveal and close", () => {
-  it("left swipe reveals three labelled buttons; right swipe closes", async () => {
+  it("left swipe reveals five labelled buttons; right swipe closes", async () => {
     await mount();
     expect(li("a").classList.contains("open")).toBe(false);
     swipe(li("a"), -120);
     expect(li("a").classList.contains("open")).toBe(true);
     expect(body("a").getAttribute("aria-expanded")).toBe("true");
-    expect(["rough", "ok", "solid"].map((r) => rateBtn("a", r).getAttribute("aria-label"))).toEqual(["Rate Autumn rough", "Rate Autumn ok", "Rate Autumn solid"]);
+    const btns = [1, 2, 3, 4, 5].map((r) => rateBtn("a", r));
+    expect(btns.map((b) => b.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(btns.map((b) => b.getAttribute("aria-label"))).toEqual(["Rate 1", "Rate 2", "Rate 3", "Rate 4", "Rate 5"]);
     swipe(li("a"), 120);
     expect(li("a").classList.contains("open")).toBe(false);
   });
@@ -219,19 +221,19 @@ describe("rating and undo", () => {
   it("rating calls the port, closes and greys the row with its label, shows the toast", async () => {
     await mount();
     swipe(li("a"), -120);
-    rateBtn("a", "solid").click();
+    rateBtn("a", 5).click();
     await flush();
-    expect(rated).toEqual([["a", "solid"]]);
+    expect(rated).toEqual([["a", 5]]);
     expect(li("a").classList.contains("rated")).toBe(true);
     expect(li("a").classList.contains("open")).toBe(false);
-    expect(li("a").querySelector(".status")!.textContent).toBe("solid");
-    expect(document.querySelector(".toast")!.textContent).toContain("Rated Autumn solid");
+    expect(li("a").querySelector(".status")!.textContent).toBe("5");
+    expect(document.querySelector(".toast")!.textContent).toContain("Rated Autumn 5");
     expect(afterMs).toContain(config.today.undoMs);
   });
   it("Undo restores the previous record and the row is open for rating again", async () => {
     await mount();
     body("a").click();
-    rateBtn("a", "rough").click();
+    rateBtn("a", 1).click();
     await flush();
     (document.querySelector(".toast button.undo") as HTMLButtonElement).click();
     await flush();
@@ -242,7 +244,7 @@ describe("rating and undo", () => {
   it("a view rebuild shows the rated row as Rated", async () => {
     await mount();
     body("a").click();
-    rateBtn("a", "ok").click();
+    rateBtn("a", 3).click();
     await flush();
     views.pop()!.dispose();
     await mount();
@@ -255,7 +257,7 @@ describe("rating and undo", () => {
     expect(done().hidden).toBe(true);
     for (const id of ["a", "b"]) {
       body(id).click();
-      rateBtn(id, "ok").click();
+      rateBtn(id, 3).click();
       await flush();
     }
     expect(done().hidden).toBe(false);
@@ -268,7 +270,7 @@ describe("rating and undo", () => {
     await flush();
     expect(document.querySelector(".toast")!.textContent).toContain("Done");
     body("a").click();
-    rateBtn("a", "ok").click();
+    rateBtn("a", 3).click();
     await flush();
     expect(document.querySelector(".toast")!.textContent).toContain("Rated Autumn");
     expect(document.querySelectorAll(".toast button.undo")).toHaveLength(1);
@@ -277,7 +279,7 @@ describe("rating and undo", () => {
     await mount();
     rateError = new Error("Already rated today");
     body("a").click();
-    rateBtn("a", "ok").click();
+    rateBtn("a", 3).click();
     await flush();
     expect(document.querySelector(".toast")!.textContent).toContain("Already rated today");
     expect(li("a").classList.contains("rated")).toBe(false);
@@ -288,13 +290,13 @@ describe("keyboard focus after rating (t019)", () => {
   it("focus on a rate button moves to Undo; a click without focus does not steal it", async () => {
     await mount();
     body("a").click();
-    rateBtn("a", "ok").focus();
-    rateBtn("a", "ok").click();
+    rateBtn("a", 3).focus();
+    rateBtn("a", 3).click();
     await flush();
     expect((document.activeElement as HTMLElement).classList.contains("undo")).toBe(true);
     body("b").click();
     (document.activeElement as HTMLElement).blur();
-    rateBtn("b", "ok").click();
+    rateBtn("b", 3).click();
     await flush();
     expect((document.activeElement as HTMLElement | null)?.classList.contains("undo")).toBeFalsy();
   });
@@ -334,7 +336,7 @@ describe("styles", () => {
     expect(rule).toContain("min-width: 44px");
     expect(rule).toContain("height: 44px");
     await mount();
-    for (const r of ["rough", "ok", "solid"]) expect(rateBtn("a", r).getAttribute("aria-label")).toMatch(/^Rate Autumn /);
+    for (const r of [1, 2, 3, 4, 5]) expect(rateBtn("a", r).getAttribute("aria-label")).toBe(`Rate ${r}`);
   });
 });
 
@@ -349,7 +351,7 @@ const finishTask = async (id = "t1") => {
   (document.querySelector(`.deck [data-act="${id}"]`) as HTMLButtonElement).click();
   await flush();
 };
-const rate = async (id: string, r = "ok") => {
+const rate = async (id: string, r = 3) => {
   body(id).click();
   rateBtn(id, r).click();
   await flush();
@@ -491,7 +493,7 @@ describe("today toast motion (t017)", () => {
     expect(toast.textContent).toBe("");
     expect(toast.classList.contains("show")).toBe(false);
     const ghost = document.querySelector(".toast-leaving")!;
-    expect(ghost.textContent).toContain("Rated Autumn ok");
+    expect(ghost.textContent).toContain("Rated Autumn 3");
     expect(ghost.hasAttribute("inert")).toBe(true);
     expect(ghost.getAttribute("aria-hidden")).toBe("true");
     expect(ghost.classList.contains("toast")).toBe(false);
@@ -532,7 +534,7 @@ describe("strength bar (t029)", () => {
   it("is not on Today", async () => {
     await mount();
     body("a").click();
-    rateBtn("a", "solid").click();
+    rateBtn("a", 5).click();
     await flush();
     expect(document.querySelector(".today .strength")).toBeNull();
     expect(document.querySelector(".today .strength-bar")).toBeNull();

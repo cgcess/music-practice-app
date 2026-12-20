@@ -24,7 +24,7 @@ export interface TimerPrefs {
   vibrate: boolean;
   overtime: boolean;
 }
-export type SongRating = "rough" | "ok" | "solid";
+export type SongRating = 1 | 2 | 3 | 4 | 5;
 /** One slot of the day's songs. `ratedToday` rows are done for the day. */
 export interface TodaySong {
   id: string;
@@ -81,13 +81,13 @@ export interface SongSnapshot extends SongItem {
 }
 /** Where a row sits in the queue: "today" (one of today's picks), "next" (among the next in line), "queue" (the rest). */
 export type QueueStatus = "today" | "next" | "queue";
-/** One Repertoire row: the song plus its queue status, last played date, stability, strength group and whether it was already rated today. */
+/** One Repertoire row: the song plus its queue status, last played date, recall, strength group and whether it was already rated today. */
 export interface RepertoireRow extends SongItem {
   /** Local date of the last rating; null when never played. */
   lastReviewed: string | null;
   status: QueueStatus;
-  /** Days the song can go between plays (config.sr.minStabilityDays..maxIntervalDays). */
-  stability: number;
+  /** Retrievability 0..1 (chance of recall now); null when never played. */
+  recall: number | null;
   strength: StrengthKey;
   ratedToday: boolean;
 }
@@ -98,7 +98,7 @@ export interface BulkAddResult {
   error?: string;
 }
 export interface RepertoirePort {
-  /** The queue: today's picks first, then the other songs by readiness (highest first). */
+  /** The queue: all songs by retrievability, lowest first; never-played songs at the top. */
   listSongs(): Promise<RepertoireRow[]>;
   /** Rates any song (an extra on Today when not already in today's selection); rejects "Already rated today". Returns the previous record for Undo. */
   rateSong(id: string, rating: SongRating): Promise<SongSnapshot>;
@@ -128,4 +128,6 @@ export interface BackupPort {
   current(): Promise<{ tasks: number; songs: number }>;
   /** Replaces all data with the file's contents; data is unchanged on failure. */
   importBackup(text: string): Promise<void>;
+  /** Gives every song a fresh stability and last-played date (ease kept) and clears picks and extras. No undo. */
+  resetRepertoire(): Promise<{ songs: number }>;
 }

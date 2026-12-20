@@ -11,19 +11,27 @@ export const config = {
     easeInitial: 2.5,
     /** Stability ceiling, in days. */
     maxIntervalDays: 90,
-    ratingScale: ["rough", "ok", "solid"] as const,
-    /** Ease change for a "rough" rating (subtracted). */
-    easeRoughDelta: 0.2,
-    /** Ease change for a "solid" rating (added). */
-    easeSolidDelta: 0.15,
-    /** Extra stability multiplier for a "solid" rating. */
-    solidMultiplier: 1.3,
+    /** Retrievability R = retrievabilityBase ^ (daysSince / stability): stability is the days until R falls to this. */
+    retrievabilityBase: 0.9,
+    ratings: [1, 2, 3, 4, 5] as const,
+    /** Ratings 1 and 2 multiply stability by this (then clamp to the stability range). */
+    ratingFactor: { 1: 0.4, 2: 0.7 } as Record<1 | 2, number>,
+    /** Ratings 3-5: growth multiplier on the ease. */
+    ratingMultiplier: { 3: 1.0, 4: 1.3, 5: 1.6 } as Record<3 | 4 | 5, number>,
+    /** An overdue play earns at most this many times the on-time growth. */
+    growthCap: 1.5,
+    /** Ease change per rating (added, then clamped to easeMin..easeMax). */
+    easeDelta: { 1: -0.3, 2: -0.15, 3: 0, 4: 0.1, 5: 0.15 } as Record<1 | 2 | 3 | 4 | 5, number>,
+    /** Reset repertoire: stability given to every song, before noise. */
+    resetStabilityDays: 7,
+    /** Reset repertoire: stability noise as a fraction (0.2 = +-20%). */
+    resetStabilityNoise: 0.2,
+    /** Reset repertoire: lastReviewed is today - (cooldownDays + 0..resetSpreadDays) days. */
+    resetSpreadDays: 6,
     /** Stability floor, in days. */
     minStabilityDays: 2,
     /** A song rated on day D is not eligible on D+1, and is eligible again on D+cooldownDays. */
     cooldownDays: 2,
-    /** A "rough" rating multiplies stability by this (floored at minStabilityDays). */
-    roughStabilityFactor: 0.5,
     /** Repertoire strength bar: ease at or above this counts as "well". */
     wellEase: 2.6,
     /** Repertoire strength bar: ease below this counts as "poorly". */

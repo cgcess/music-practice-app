@@ -2,7 +2,7 @@ import type { Store } from "../data/store";
 import { config } from "../config";
 import { todayLocal } from "../dates";
 import type { Settings, Song } from "../data/schema";
-import { newSong } from "../sr/scheduler";
+import { newSong, retrievability } from "../sr/scheduler";
 import { queueOrder } from "../sr/repertoireOrder";
 import { strengthCounts, strengthOf } from "../sr/strength";
 import { rateOnDay } from "./rating";
@@ -31,7 +31,7 @@ export function makeRepertoirePort(
         title: s.title,
         lastReviewed: s.lastReviewed,
         status,
-        stability: s.stability,
+        recall: retrievability(s, day),
         strength: strengthOf(s),
         ratedToday: s.lastReviewed === day,
       }));

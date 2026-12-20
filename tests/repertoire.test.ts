@@ -68,9 +68,9 @@ const rows = () => [...document.querySelectorAll(".song")].map((r) => r.querySel
 
 beforeEach(() => {
   songs = [
-    { id: "a", title: "Autumn Leaves", lastReviewed: "2026-10-13", status: "today", stability: 4.5, strength: "poorly", ratedToday: false },
-    { id: "b", title: "Blue Bossa", lastReviewed: "2026-10-22", status: "next", stability: 12, strength: "okay", ratedToday: false },
-    { id: "c", title: "Misty", lastReviewed: null, status: "queue", stability: 31.25, strength: "well", ratedToday: false },
+    { id: "a", title: "Autumn Leaves", lastReviewed: "2026-10-13", status: "today", recall: 0.78, strength: "poorly", ratedToday: false },
+    { id: "b", title: "Blue Bossa", lastReviewed: "2026-10-22", status: "next", recall: 0.92, strength: "okay", ratedToday: false },
+    { id: "c", title: "Misty", lastReviewed: null, status: "queue", recall: null, strength: "well", ratedToday: false },
   ];
   rateError = null;
   rateSnap = { ...snap, id: "a" };
@@ -96,17 +96,25 @@ describe("repertoire view", () => {
     expect(document.querySelector(".song .tag, .song .played")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Today|Up next|Played|Not played|in \d+ days|overdue|due/i);
   });
-  it("shows each song's stability in whole days after the title", async () => {
+  it("shows each song's recall as a whole percentage after the title, a dash when never played", async () => {
     await mount();
     const stab = [...document.querySelectorAll(".song")].map((r) => r.querySelector(".stability")!.textContent);
-    expect(stab).toEqual(["5d", "12d", "31d"]);
+    expect(stab).toEqual(["78%", "92%", "–"]);
+    expect(document.body.textContent).not.toMatch(/\d+d\b/);
+  });
+  it("the accessible name carries recall, and omits it for a never-played song", async () => {
+    await mount();
+    const name = (id: string) => li(id).querySelector(".row-body")!.getAttribute("aria-label");
+    expect(name("a")).toBe("Autumn Leaves, poorly, recall 78%");
+    expect(name("c")).toBe("Misty, well");
+    expect(name("c")).not.toContain("recall");
   });
   it("every unrated row has a rate control that rates that song", async () => {
     await mount();
     for (const id of ["a", "b", "c"]) expect(li(id).querySelector("button.rate-open")).not.toBeNull();
     await click(li("c").querySelector("button.rate-open"));
-    await click(li("c").querySelector("button.rate-ok"));
-    expect(calls).toContain("rate:c:ok");
+    await click(li("c").querySelector("button.rate-3"));
+    expect(calls).toContain("rate:c:3");
   });
   it("shows the empty card when there are no songs", async () => {
     songs = [];
@@ -118,7 +126,7 @@ describe("repertoire view", () => {
     await mount();
     await click(document.querySelector('button[aria-label="Add song"]'));
     (document.querySelector(".sheet input") as HTMLInputElement).value = "Satin Doll";
-    songs.push({ id: "d", title: "Satin Doll", lastReviewed: null, status: "queue", stability: 2, strength: "fresh", ratedToday: false });
+    songs.push({ id: "d", title: "Satin Doll", lastReviewed: null, status: "queue", recall: null, strength: "fresh", ratedToday: false });
     await submit(document.querySelector(".sheet form"));
     expect(calls).toEqual(["add:Satin Doll"]);
     expect(document.querySelector(".sheet")).toBeNull();
@@ -145,7 +153,7 @@ describe("repertoire view", () => {
     await mount();
     await click(document.querySelector(".bulk-btn"));
     (document.querySelector(".sheet textarea") as HTMLTextAreaElement).value = "One\nTwo";
-    songs = [...songs, { id: "new", title: "One", lastReviewed: null, status: "queue", stability: 2, strength: "fresh", ratedToday: false }];
+    songs = [...songs, { id: "new", title: "One", lastReviewed: null, status: "queue", recall: null, strength: "fresh", ratedToday: false }];
     await submit(document.querySelector(".sheet form"));
     expect(document.querySelector(".toast")!.textContent).toBe("Added 1 before an error: disk full");
     expect(document.querySelector(".sheet")).toBeNull();
@@ -224,7 +232,7 @@ const li = (id: string) => document.querySelector(`li.song[data-id="${id}"]`) as
 
 describe("repertoire dots and rating (t028)", () => {
   it("each row has a dot class per group, hollow for new, and the group in its accessible name", async () => {
-    songs.push({ id: "n", title: "Newbie", lastReviewed: null, status: "queue", stability: 2, strength: "fresh", ratedToday: false });
+    songs.push({ id: "n", title: "Newbie", lastReviewed: null, status: "queue", recall: null, strength: "fresh", ratedToday: false });
     await mount();
     const dot = (id: string) => li(id).querySelector(".dot")!;
     expect(dot("a").className).toBe("dot dot-poorly");
@@ -234,10 +242,10 @@ describe("repertoire dots and rating (t028)", () => {
     expect(document.querySelectorAll(".dot.hollow")).toHaveLength(1);
     expect(dot("a").getAttribute("aria-hidden")).toBe("true");
     const name = (id: string) => li(id).querySelector(".row-body")!.getAttribute("aria-label");
-    expect(name("a")).toBe("Autumn Leaves, poorly, stability 5 days");
-    expect(name("b")).toBe("Blue Bossa, ok, stability 12 days");
-    expect(name("c")).toBe("Misty, well, stability 31 days");
-    expect(name("n")).toBe("Newbie, new, stability 2 days");
+    expect(name("a")).toBe("Autumn Leaves, poorly, recall 78%");
+    expect(name("b")).toBe("Blue Bossa, ok, recall 92%");
+    expect(name("c")).toBe("Misty, well");
+    expect(name("n")).toBe("Newbie, new");
     expect(rows()[0]).toBe("Autumn Leaves");
   });
   it("swipe left reveals the rate buttons, swipe right closes", async () => {
@@ -245,22 +253,20 @@ describe("repertoire dots and rating (t028)", () => {
     expect(li("a").classList.contains("open")).toBe(false);
     swipe(li("a"), -120);
     expect(li("a").classList.contains("open")).toBe(true);
-    expect(["rough", "ok", "solid"].map((r) => li("a").querySelector(`button.rate-${r}`)!.getAttribute("aria-label"))).toEqual([
-      "Rate Autumn Leaves rough",
-      "Rate Autumn Leaves ok",
-      "Rate Autumn Leaves solid",
-    ]);
+    const btns = [1, 2, 3, 4, 5].map((r) => li("a").querySelector(`button.rate-${r}`)!);
+    expect(btns.map((b) => b.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(btns.map((b) => b.getAttribute("aria-label"))).toEqual(["Rate 1", "Rate 2", "Rate 3", "Rate 4", "Rate 5"]);
     swipe(li("a"), 120);
     expect(li("a").classList.contains("open")).toBe(false);
   });
   it("tapping a rate button calls the port, toasts with Undo, and Undo restores the snapshot", async () => {
     await mount();
     swipe(li("a"), -120);
-    await click(li("a").querySelector("button.rate-solid"));
-    expect(calls).toEqual(["rate:a:solid"]);
+    await click(li("a").querySelector("button.rate-5"));
+    expect(calls).toEqual(["rate:a:5"]);
     expect(li("a").classList.contains("open")).toBe(false);
     const toast = document.querySelector(".toast")!;
-    expect(toast.textContent).toContain("Rated Autumn Leaves solid");
+    expect(toast.textContent).toContain("Rated Autumn Leaves 5");
     await click(toast.querySelector("button.undo"));
     expect(restored).toEqual([rateSnap]);
   });
@@ -268,7 +274,7 @@ describe("repertoire dots and rating (t028)", () => {
     rateError = new Error("Already rated today");
     await mount();
     swipe(li("a"), -120);
-    await click(li("a").querySelector("button.rate-ok"));
+    await click(li("a").querySelector("button.rate-3"));
     expect(document.querySelector(".toast")!.textContent).toBe("Already rated today");
     expect(rows()).toHaveLength(3);
   });
@@ -290,7 +296,7 @@ describe("repertoire dots and rating (t028)", () => {
     ctl.click();
     await new Promise((r) => requestAnimationFrame(() => r(undefined)));
     expect(li("a").classList.contains("open")).toBe(true);
-    expect(document.activeElement).toBe(li("a").querySelector("button.rate-rough"));
+    expect(document.activeElement).toBe(li("a").querySelector("button.rate-1"));
     expect(document.querySelector(".sheet")).toBeNull();
   });
   it("a row rated today has no rate buttons and cannot be revealed", async () => {
@@ -300,7 +306,7 @@ describe("repertoire dots and rating (t028)", () => {
     expect(li("a").querySelector("button.rate")).toBeNull();
     swipe(li("a"), -120);
     expect(li("a").classList.contains("open")).toBe(false);
-    expect(li("b").querySelectorAll("button.rate")).toHaveLength(3);
+    expect(li("b").querySelectorAll("button.rate")).toHaveLength(5);
   });
 });
 

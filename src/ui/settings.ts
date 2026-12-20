@@ -142,6 +142,41 @@ export function settingsView(port: BackupPort, env: SettingsEnv = {}): { el: HTM
     );
   };
 
+  const confirmReset = () => {
+    const resetBtn = h("button", { type: "button", class: "danger" }, "Reset");
+    const err = h("p", { class: "error", role: "alert" });
+    resetBtn.addEventListener("click", () => {
+      resetBtn.disabled = true;
+      void (async () => {
+        try {
+          await port.resetRepertoire();
+        } catch (e) {
+          err.textContent = msgOf(e, "Could not reset the repertoire");
+          resetBtn.disabled = false;
+          return;
+        }
+        sheet?.close();
+        setStatus("Repertoire reset");
+        location.hash = "#/today";
+      })();
+    });
+    sheet = openSheet(
+      h(
+        "div",
+        null,
+        h(
+          "p",
+          null,
+          "This gives every song a new stability and last-played date, and clears today's picks. Ease is kept. " +
+            "It cannot be undone, so tap Save backup first if you want a copy.",
+        ),
+        err,
+        h("div", { class: "sheet-actions" }, h("button", { type: "button", class: "cancel", onClick: () => sheet?.close() }, "Cancel"), resetBtn),
+      ),
+      { title: "Reset repertoire?", onClose: () => (sheet = null) },
+    );
+  };
+
   async function picked() {
     const f = input.files?.[0];
     input.value = ""; // so picking the same file again fires change
@@ -169,6 +204,12 @@ export function settingsView(port: BackupPort, env: SettingsEnv = {}): { el: HTM
       { class: "settings-list" },
       h("div", { class: "settings-row" }, h("p", null, "Save all tasks, songs and settings to a file."), saveBtn),
       h("div", { class: "settings-row" }, h("p", null, "Replace everything on this device with a saved file."), loadLabel),
+      h(
+        "div",
+        { class: "settings-row" },
+        h("p", null, "Reshuffle every song's schedule and today's picks."),
+        h("button", { type: "button", class: "settings-btn", onClick: confirmReset }, "Reset repertoire"),
+      ),
     ),
     status,
   );

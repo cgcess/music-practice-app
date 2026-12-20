@@ -68,7 +68,7 @@ describe("ensurePicks", () => {
   it("lowering un-picks surplus unrated picks and never a rated one", async () => {
     const store = await seed(4);
     await ensurePicks(store, deps());
-    await rateOnDay(store, deps(), "s3", "ok"); // a low-readiness pick, rated
+    await rateOnDay(store, deps(), "s3", 3); // a high-R (strong) pick, rated
     await setPerDay(store, 2);
     await ensurePicks(store, deps());
     expect(await picked(store)).toEqual(["s0", "s3"]);
@@ -76,8 +76,8 @@ describe("ensurePicks", () => {
   it("lowering below the rated picks removes only unrated ones", async () => {
     const store = await seed(3);
     await ensurePicks(store, deps());
-    await rateOnDay(store, deps(), "s0", "ok");
-    await rateOnDay(store, deps(), "s1", "ok");
+    await rateOnDay(store, deps(), "s0", 3);
+    await rateOnDay(store, deps(), "s1", 3);
     await setPerDay(store, 1);
     await ensurePicks(store, deps());
     expect(await picked(store)).toEqual(["s0", "s1"]);
@@ -98,7 +98,7 @@ describe("rating and the picks lock", () => {
     const store = await seed(3);
     const port = makeTodayPort(store, deps());
     const first = (await port.listTodaySongs()).songs.map((s) => s.id);
-    await port.rateTodaySong(first[0]!, "ok");
+    await port.rateTodaySong(first[0]!, 3);
     const sel = dailySelection(await store.listSongs(), DAY).map((s) => s.id);
     for (let i = 0; i < 2; i++) {
       expect((await makeTodayPort(store, deps()).listTodaySongs()).songs.map((s) => s.id).sort()).toEqual([...first].sort());
@@ -111,8 +111,8 @@ describe("rating and the picks lock", () => {
     const store = await seed(3);
     await ensurePicks(store, deps()); // s0 s1 s2
     await setPerDay(store, 1);
-    // s2 is the lowest-readiness unrated pick. Rating s0 runs first and must not write a stale pickedOn for s2.
-    await Promise.all([rateOnDay(store, deps(), "s0", "ok"), ensurePicks(store, deps())]);
+    // s2 is the highest-R unrated pick. Rating s0 runs first and must not write a stale pickedOn for s2.
+    await Promise.all([rateOnDay(store, deps(), "s0", 3), ensurePicks(store, deps())]);
     expect(await picked(store)).toEqual(["s0"]);
     expect((await store.getSong("s0"))).toMatchObject({ lastReviewed: DAY, extraOn: null, pickedOn: DAY });
   });
@@ -120,28 +120,28 @@ describe("rating and the picks lock", () => {
     const store = await seed(3);
     await ensurePicks(store, deps());
     await setPerDay(store, 1);
-    await rateOnDay(store, deps(), "s2", "ok"); // plan runs first: s2 is un-picked, so this is an extra
+    await rateOnDay(store, deps(), "s2", 3); // plan runs first: s2 is un-picked, so this is an extra
     expect(await store.getSong("s2")).toMatchObject({ extraOn: DAY, pickedOn: null });
     expect(await picked(store)).toEqual(["s0"]);
   });
   it("Undo restores the post-pick record", async () => {
     const store = await seed(2);
-    const snap = await rateOnDay(store, deps(), "s0", "ok");
+    const snap = await rateOnDay(store, deps(), "s0", 3);
     expect(snap.pickedOn).toBe(DAY);
     await store.putSong(snap);
     expect(await store.getSong("s0")).toEqual(snap);
   });
   it("a second rating the same day throws Already rated today", async () => {
     const store = await seed(2);
-    await rateOnDay(store, deps(), "s0", "ok");
-    await expect(rateOnDay(store, deps(), "s0", "rough")).rejects.toThrow("Already rated today");
+    await rateOnDay(store, deps(), "s0", 3);
+    await expect(rateOnDay(store, deps(), "s0", 1)).rejects.toThrow("Already rated today");
   });
   it("rating a pick on the next day uses that day's picks, not the stale ones", async () => {
     const store = await seed(2);
     await ensurePicks(store, deps());
     const next = addDays(DAY, 1);
     // s0 and s1 were picked on DAY. On `next` the plan picks afresh; s0 was never rated, so it is a pick again and not an extra.
-    await rateOnDay(store, deps(next), "s0", "ok");
+    await rateOnDay(store, deps(next), "s0", 3);
     expect(await store.getSong("s0")).toMatchObject({ pickedOn: next, extraOn: null });
     expect(await picked(store, next)).toHaveLength(2);
   });

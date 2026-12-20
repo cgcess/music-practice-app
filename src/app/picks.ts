@@ -1,5 +1,6 @@
 import type { Store } from "../data/store";
 import type { Song } from "../data/schema";
+import { log } from "../log";
 import { todayLocal } from "../dates";
 import { applyPicks, planPicks } from "../sr/scheduler";
 import type { PortDeps } from "./todayPort";
@@ -55,7 +56,8 @@ export async function planAndWritePicks(store: PicksStore, deps: Pick<PortDeps, 
       written.push(next);
     }
     songs = applyPicks(songs, written).filter((s) => !removed.has(s.id));
-  } catch {
+  } catch (e) {
+    log("planAndWritePicks: write failed, re-listing", e);
     songs = await store.listSongs();
   }
   return { songs, songsPerDay, day };

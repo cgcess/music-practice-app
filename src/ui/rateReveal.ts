@@ -10,7 +10,7 @@ export interface RateReveal {
   set(id: string | null): void;
   /** Closes without calling onChange (the caller re-renders next). */
   clear(): void;
-  /** The rate buttons (rough / ok / solid) for a row. */
+  /** The rate buttons (digits 1-5) for a row. */
   actions(id: string, title: string, onRate: (r: SongRating) => void): HTMLElement;
   /** Swipe left opens, swipe right closes, with the live drag offset on `li`. */
   bind(li: HTMLElement, id: string): void;
@@ -53,8 +53,8 @@ export function createRateReveal(onChange: () => void): RateReveal {
       h(
         "div",
         { class: "song-actions" },
-        config.sr.ratingScale.map((r) =>
-          h("button", { type: "button", class: `rate rate-${r}`, "aria-label": `Rate ${title} ${r}`, onClick: () => onRate(r) }, r),
+        config.sr.ratings.map((r) =>
+          h("button", { type: "button", class: `rate rate-${r}`, "aria-label": `Rate ${r}`, onClick: () => onRate(r) }, String(r)),
         ),
       ),
     bind: (li, id) => {

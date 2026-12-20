@@ -18,6 +18,7 @@ function fakePort(over: Partial<BackupPort> = {}): Mocked {
     inspect: vi.fn(async () => ({ tasks: 4, songs: 7, hasSettings: true })),
     current: vi.fn(async () => ({ tasks: 2, songs: 3 })),
     importBackup: vi.fn(async () => {}),
+    resetRepertoire: vi.fn(async () => ({ songs: 5 })),
     ...over,
   };
   return p as Mocked;
@@ -243,5 +244,56 @@ describe("settings view: load", () => {
     await flush();
     expect(port.inspect).toHaveBeenCalledTimes(2);
     expect(document.querySelector("[role=dialog]")).not.toBeNull();
+  });
+});
+
+describe("settings view: reset repertoire", () => {
+  it("has a Reset repertoire button and calls nothing before confirming", async () => {
+    const port = fakePort();
+    mount(port);
+    await flush();
+    buttons("Reset repertoire").click();
+    await flush();
+    const dlg = document.querySelector("[role=dialog]")!;
+    expect(dlg.textContent).toContain("Save backup");
+    expect(dlg.textContent).toContain("cannot be undone");
+    expect(port.resetRepertoire).not.toHaveBeenCalled();
+    expect(location.hash).toBe("");
+  });
+  it("Cancel does nothing", async () => {
+    const port = fakePort();
+    mount(port);
+    buttons("Reset repertoire").click();
+    await flush();
+    buttons("Cancel").click();
+    await flush();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(port.resetRepertoire).not.toHaveBeenCalled();
+    expect(status().textContent).toBe("");
+    expect(location.hash).toBe("");
+  });
+  it("Reset calls the port once, shows the status and goes to Today", async () => {
+    const port = fakePort();
+    mount(port);
+    buttons("Reset repertoire").click();
+    await flush();
+    buttons("Reset").click();
+    await flush();
+    expect(port.resetRepertoire).toHaveBeenCalledTimes(1);
+    expect(status().textContent).toBe("Repertoire reset");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(location.hash).toBe("#/today");
+  });
+  it("a failure stays in the dialog with the error, no success status, no navigation", async () => {
+    const port = fakePort({ resetRepertoire: vi.fn(async () => { throw new Error("disk full"); }) });
+    mount(port);
+    buttons("Reset repertoire").click();
+    await flush();
+    buttons("Reset").click();
+    await flush();
+    expect(port.resetRepertoire).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[role=dialog] .error")?.textContent).toBe("disk full");
+    expect(status().textContent).not.toBe("Repertoire reset");
+    expect(location.hash).toBe("");
   });
 });

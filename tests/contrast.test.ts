@@ -133,9 +133,9 @@ describe.each(["light", "dark"] as const)("contrast (%s)", (theme) => {
   it("the Day done line and the rate keys use the tokens asserted above", () => {
     expect(decl(rulesFor(todayCss, ".day-line .ln i")[0]!, "background")).toBe("var(--done)");
     expect(decl(rulesFor(todayCss, ".state-daydone .day-line .ln")[0]!, "background")).toBe("var(--label)");
-    expect(decl(rulesFor(todayCss, ".song button.rate-rough")[0]!, "color")).toBe("var(--over)");
-    expect(decl(rulesFor(todayCss, ".song button.rate-ok")[0]!, "color")).toBe("var(--accent)");
-    expect(decl(rulesFor(todayCss, ".song button.rate-solid")[0]!, "color")).toBe("var(--done)");
+    expect(decl(rulesFor(todayCss, ".song button.rate-1")[0]!, "color")).toBe("var(--over)");
+    expect(decl(rulesFor(todayCss, ".song button.rate-3")[0]!, "color")).toBe("var(--accent)");
+    expect(decl(rulesFor(todayCss, ".song button.rate-4")[0]!, "color")).toBe("var(--done)");
     // Rate keys sit on the page colour.
     expect(decl(rulesFor(todayCss, ".song-actions")[0]!, "background")).toBe("var(--bg)");
   });

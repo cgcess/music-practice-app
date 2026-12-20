@@ -69,6 +69,9 @@ const emptyBackup: BackupPort = {
   importBackup: async () => {
     throw new Error("No backup port");
   },
+  resetRepertoire: async () => {
+    throw new Error("No backup port");
+  },
 };
 
 const titled = (title: string, body: string): HTMLElement =>

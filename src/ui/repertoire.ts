@@ -99,7 +99,7 @@ export function repertoireView(
       {
         type: "button",
         class: "row-body",
-        "aria-label": `${s.title}, ${word}, stability ${Math.round(s.stability)} days`,
+        "aria-label": `${s.title}, ${word}${s.recall === null ? "" : `, recall ${Math.round(s.recall * 100)}%`}`,
         onClick: () => {
           const was = reveal.openId();
           if (was !== null) reveal.set(null);
@@ -108,7 +108,7 @@ export function repertoireView(
       },
       dot,
       h("span", { class: "name" }, s.title),
-      h("span", { class: "stability", "aria-hidden": "true" }, `${Math.round(s.stability)}d`),
+      h("span", { class: "stability", "aria-hidden": "true" }, s.recall === null ? "–" : `${Math.round(s.recall * 100)}%`),
       h("span", { class: "chev" }, icon("chevron")),
     );
     const cls = "song" + (s.ratedToday ? " rated" : "") + (open ? " open" : "");

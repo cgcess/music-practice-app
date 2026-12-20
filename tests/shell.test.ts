@@ -173,6 +173,7 @@ describe("import stops the timer", () => {
     inspect: async () => ({ tasks: 1, songs: 1, hasSettings: true }),
     current: async () => ({ tasks: 0, songs: 0 }),
     importBackup: async () => {},
+    resetRepertoire: async () => ({ songs: 0 }),
   };
   const flush = async () => {
     for (let i = 0; i < 8; i++) await Promise.resolve();

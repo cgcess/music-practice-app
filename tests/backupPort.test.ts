@@ -1,6 +1,10 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeBackupPort } from "../src/app/backupPort";
+import { ensurePicks } from "../src/app/picks";
+import { getEffectiveConfig, config } from "../src/config";
+import { addDays } from "../src/dates";
+import { retrievability } from "../src/sr/scheduler";
 import { Store } from "../src/data/store";
 import { schemaVersion } from "../src/data/schema";
 import { settings, song, task } from "./helpers";
@@ -71,4 +75,65 @@ describe("backupPort", () => {
       expect(await p.current()).toEqual({ tasks: 2, songs: 1 });
     });
   }
+});
+
+describe("backupPort resetRepertoire", () => {
+  const DAY = "2026-11-05";
+  const seeded = () => {
+    let x = 11;
+    return () => ((x = (x * 48271) % 2147483647) / 2147483647);
+  };
+  const reset = (st: Pick<Store, "exportBackup" | "importBackup" | "inspectBackup" | "listTasks" | "listSongs" | "putSong">) =>
+    makeBackupPort(st, { today: () => DAY, random: seeded() });
+  const seedSongs = async (st: Store) => {
+    await st.putSettings({ ...settings(), songsPerDay: 2 });
+    for (let i = 0; i < 6; i++) {
+      await st.putSong(
+        song({ id: `s-${i}`, title: `T${i}`, ease: 1.5 + i * 0.2, stability: 3 + i, lastReviewed: addDays(DAY, -i), pickedOn: i < 2 ? DAY : null, extraOn: i === 2 ? addDays(DAY, -2) : null }),
+      );
+    }
+  };
+
+  it("gives every song a fresh stability and date, clears picks and extras, keeps the rest", async () => {
+    await seedSongs(s);
+    const before = new Map((await s.listSongs()).map((x) => [x.id, x]));
+    expect(await reset(s).resetRepertoire()).toEqual({ songs: 6 });
+    const after = await s.listSongs();
+    expect(after).toHaveLength(6);
+    const sr = config.sr;
+    for (const a of after) {
+      const b = before.get(a.id)!;
+      expect(a.stability).toBeGreaterThanOrEqual(Math.round(sr.resetStabilityDays * (1 - sr.resetStabilityNoise) * 100) / 100);
+      expect(a.stability).toBeLessThanOrEqual(Math.round(sr.resetStabilityDays * (1 + sr.resetStabilityNoise) * 100) / 100);
+      expect(a.lastReviewed! <= addDays(DAY, -sr.cooldownDays)).toBe(true);
+      expect([a.pickedOn, a.extraOn]).toEqual([null, null]);
+      expect([a.ease, a.title, a.createdAt]).toEqual([b.ease, b.title, b.createdAt]);
+    }
+    expect(new Set(after.map((a) => retrievability(a, DAY))).size).toBeGreaterThanOrEqual(2);
+  });
+  it("after a reset, ensurePicks picks songsPerDay songs for today", async () => {
+    await seedSongs(s);
+    await reset(s).resetRepertoire();
+    const { songs } = await ensurePicks(s, { getEffectiveConfig, today: () => DAY });
+    expect(songs.filter((x) => x.pickedOn === DAY)).toHaveLength(2);
+    expect((await s.listSongs()).filter((x) => x.pickedOn === DAY)).toHaveLength(2);
+  });
+  it("an invalid record writes nothing", async () => {
+    await seedSongs(s);
+    const good = await s.listSongs();
+    const putSong = vi.fn(s.putSong.bind(s));
+    const store = { ...s, listSongs: async () => [...good, { ...good[0]!, id: "bad", ease: 99 }], putSong } as unknown as Store;
+    await expect(reset(store).resetRepertoire()).rejects.toThrow();
+    expect(putSong).not.toHaveBeenCalled();
+    expect(await s.listSongs()).toEqual(good);
+  });
+  it("rejects when a write fails", async () => {
+    await seedSongs(s);
+    const putSong = vi.fn(async () => {
+      throw new Error("disk full");
+    });
+    const store = { ...s, listSongs: () => s.listSongs(), putSong } as unknown as Store;
+    await expect(reset(store).resetRepertoire()).rejects.toThrow("disk full");
+    expect(putSong).toHaveBeenCalledTimes(1);
+  });
 });
