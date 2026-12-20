@@ -143,3 +143,16 @@ describe("today.css", () => {
     expect(today).not.toMatch(/bloom|pulse|\.pop\b|\.tick\b|settle|no-anim|--rest-|--full-|--glow|font-rounded|--spring|head-ink|head-accent|head-tint|gradient/);
   });
 });
+
+describe("today.css rating reveal", () => {
+  it("is wide enough for every rating button at 44px, with the gaps and side padding", () => {
+    const today = readFileSync("src/ui/today.css", "utf8");
+    const px = (re: RegExp) => Number(re.exec(today)?.[1]);
+    const width = px(/--song-actions-w:\s*(\d+)px/);
+    const actions = /\.song-actions \{([^}]*)\}/.exec(today)![1]!;
+    const gap = Number(/gap:\s*(\d+)px/.exec(actions)![1]);
+    const pad = Number(/padding:\s*0 (\d+)px/.exec(actions)![1]);
+    const n = config.sr.ratings.length;
+    expect(width).toBeGreaterThanOrEqual(n * 44 + (n - 1) * gap + 2 * pad);
+  });
+});
